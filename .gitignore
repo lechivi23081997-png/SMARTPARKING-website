@@ -1,0 +1,59 @@
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+*.secret
+secrets/
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Frontend & build outputs
+node_modules/
+dist/
+dist-ssr/
+build/
+*.local
+*.tsbuildinfo
+
+# Logs & temporary packages
+*.log
+backend.zip
+graphify-out/
+
+# Large training datasets
+dataset/
+datasets/
+data/raw/
+
+# Docker / Infra runtime data
+infra/mosquitto/data/
+infra/mosquitto/log/
+infra/mysql/data/
+
+# Local SQLite databases & biometric/gate runtime media
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backend/storage/biometrics/
+backend/storage/gates/
+backend/storage/backups/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
