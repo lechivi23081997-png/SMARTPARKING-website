@@ -83,11 +83,10 @@ def reset_login_rate_limiter() -> None:
 
 
 def _extract_client_ip(request: Request) -> str:
-    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
-    if forwarded_for:
-        first_hop = forwarded_for.split(",")[0].strip()
-        if first_hop:
-            return first_hop
+    """Extract client IP prioritizing trusted Cloudflare/Nginx headers (never trusting spoofable X-Forwarded-For)."""
+    cf_ip = request.headers.get("cf-connecting-ip", "").strip()
+    if cf_ip:
+        return cf_ip
     real_ip = request.headers.get("x-real-ip", "").strip()
     if real_ip:
         return real_ip

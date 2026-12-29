@@ -3,7 +3,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from app.core.config import get_settings
+from app.core.config import INSECURE_DEFAULT_STAFF_PASSWORDS, get_settings
 from app.core.database import SessionLocal, begin_immediate
 from app.core.security import hash_password
 from app.models.accounts import Account, Role, UserProfile
@@ -16,6 +16,14 @@ def ensure_fixed_staff_accounts(
 ) -> dict[str, bool]:
     """Ensure the fixed Admin and Operator accounts exist idempotently without overwriting existing accounts."""
     settings = get_settings()
+    if settings.ENVIRONMENT.strip().lower() == "production":
+        if (
+            settings.DEFAULT_ADMIN_PASSWORD in INSECURE_DEFAULT_STAFF_PASSWORDS
+            or settings.DEFAULT_OPERATOR_PASSWORD in INSECURE_DEFAULT_STAFF_PASSWORDS
+        ):
+            raise RuntimeError(
+                "Refusing to auto-seed fixed staff accounts in production with default sample passwords."
+            )
     created = {"admin": False, "operator": False}
     audit = AuditLogService()
 

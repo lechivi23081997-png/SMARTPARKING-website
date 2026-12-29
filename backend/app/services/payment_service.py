@@ -25,6 +25,7 @@ from app.repositories.device_repo import DeviceRepository, GateEventRepository, 
 from app.repositories.operations_repo import SessionRepository
 from app.schemas.billing import build_transfer_content
 from app.services.audit_log_service import AuditLogService
+from app.services.gate_kiosk_state import gate_kiosk_state
 from app.services.notification_service import NotificationService
 from app.services.parking_session_service import ParkingSessionService
 
@@ -371,7 +372,12 @@ class PaymentService:
                             },
                         )
 
-                        if transitioned_to_waiting_exit:
+                        kiosk_snap = gate_kiosk_state.snapshot_raw()
+                        waiting_at_exit_kiosk = (
+                            kiosk_snap.get("session_id") == session.id
+                            and kiosk_snap.get("status") == "waiting_payment"
+                        )
+                        if transitioned_to_waiting_exit and waiting_at_exit_kiosk:
                             exit_barrier = self.device_repo.get_active_exit_barrier(db)
                             if exit_barrier is not None:
                                 gate_event = GateEvent(

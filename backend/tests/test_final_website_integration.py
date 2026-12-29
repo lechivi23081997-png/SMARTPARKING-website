@@ -22,6 +22,7 @@ from app.models.parking import ParkingSlot, ParkingZone
 from app.models.pricing import PricingConfig
 from app.models.system import AuditLog
 from app.models.vehicles import Vehicle
+from app.services.gate_kiosk_state import gate_kiosk_state
 
 SCRIPTS_DIR = BACKEND_ROOT / "scripts"
 if str(SCRIPTS_DIR) not in sys.path:
@@ -232,8 +233,24 @@ class FinalWebsiteIntegrationTestCase(unittest.TestCase):
         self.assertTrue(r_out.json()["success"])
         self.assertTrue(r_out.json()["ignored"])
 
-        # 5. Valid incoming SePay transfer extracts SPAY code from content, settles payment,
-        # transitions session to paid_waiting_exit, and auto-enqueues exit barrier command!
+        # 5. Simulate vehicle arriving at exit gate Kiosk (waiting_payment), then valid incoming SePay transfer
+        # extracts SPAY code from content, settles payment, transitions session to paid_waiting_exit,
+        # and auto-enqueues exit barrier command!
+        gate_kiosk_state.set_waiting_payment(
+            session_id=session_id,
+            plate_number="51A-123.45",
+            check_in_at=None,
+            check_out_at=None,
+            amount_vnd=amount_vnd,
+            payment_id=pay["id"],
+            payment_code=payment_code,
+            transfer_content=expected_memo,
+            qr_image_url=pay["qr_image_url"],
+            qr_payload=pay["qr_payload"],
+            bank_code="MB",
+            bank_account_number="0987654321",
+            bank_account_name="NGUYEN VAN A",
+        )
         r_ok = self.client.post(
             "/api/v1/payments/webhook/sepay",
             headers={"Authorization": f"Apikey {self.TEST_SEPAY_KEY}"},
@@ -295,11 +312,13 @@ class FinalWebsiteIntegrationTestCase(unittest.TestCase):
             json={
                 "id": 90003,
                 "gateway": "MBBank",
+                "accountNumber": "0987654321",
                 "transferType": "in",
                 "transferAmount": amount_vnd,
                 "content": f"MBVCB.888123.{payment_code}.CT TU NGUYEN VAN B",
             },
         )
+        gate_kiosk_state.reset_kiosk_state()
         self.assertEqual(r_dup.status_code, 201, r_dup.text)
         self.assertTrue(r_dup.json()["success"])
         self.assertTrue(r_dup.json()["idempotent_replay"])

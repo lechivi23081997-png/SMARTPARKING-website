@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.router import api_v1_router
-from app.core.config import Settings, get_settings
+from app.core.config import Settings, get_settings, validate_production_security
 from app.core.database import SessionLocal, bootstrap_sqlite_wal, engine
 from app.core.exceptions import DomainError
 from app.core.mqtt import publish_mqtt_message
@@ -46,6 +46,7 @@ async def _run_periodic_worker(
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Bootstrap SQLite WAL once on startup and manage background workers cleanly."""
     runtime_settings = get_settings()
+    validate_production_security(runtime_settings)
     if runtime_settings.sqlite_db_file.exists():
         try:
             bootstrap_sqlite_wal(engine)
@@ -102,6 +103,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 def create_app(runtime_settings: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     cfg = runtime_settings or get_settings()
+    validate_production_security(cfg)
     is_production = cfg.ENVIRONMENT.strip().lower() == "production"
 
     application = FastAPI(

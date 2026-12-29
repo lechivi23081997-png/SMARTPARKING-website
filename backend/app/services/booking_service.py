@@ -33,6 +33,8 @@ class BookingService:
     """Manages time-window slot reservations for registered user vehicles."""
 
     GRACE_PERIOD_MINUTES = 15
+    PAST_TOLERANCE_MINUTES = 5
+    IMMEDIATE_RESERVE_WINDOW_MINUTES = 30
 
     def __init__(
         self,
@@ -62,10 +64,16 @@ class BookingService:
     ) -> Booking:
         start_utc = _as_utc(reserved_start_at).replace(microsecond=0)
         end_utc = _as_utc(reserved_end_at).replace(microsecond=0)
+        now_dt = utc_now()
         if end_utc <= start_utc:
             raise BadRequestError(
                 "reserved_end_at must be strictly after reserved_start_at.",
                 code="INVALID_BOOKING_WINDOW",
+            )
+        if start_utc < now_dt - timedelta(minutes=self.PAST_TOLERANCE_MINUTES):
+            raise BadRequestError(
+                "reserved_start_at cannot be more than 5 minutes in the past.",
+                code="BOOKING_START_IN_PAST",
             )
 
         try:
@@ -120,7 +128,10 @@ class BookingService:
                     status="confirmed",
                 )
                 self.booking_repo.add(db, booking)
-                if slot.status == "available":
+                if (
+                    slot.status == "available"
+                    and start_utc <= now_dt + timedelta(minutes=self.IMMEDIATE_RESERVE_WINDOW_MINUTES)
+                ):
                     slot.status = "reserved"
 
                 self.audit.record(

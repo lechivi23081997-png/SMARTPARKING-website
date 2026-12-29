@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import begin_immediate
 from app.core.exceptions import BadRequestError, NotFoundError, map_integrity_error
+from app.core.security import sign_snapshot_filename
 from app.core.storage import DEFAULT_STORAGE_ROOT, normalize_relative_path, resolve_storage_path
 from app.core.types import utc_now
 from app.models.accounts import Account, Role
@@ -42,14 +43,18 @@ from app.services.walkin_service import WalkInService
 
 
 def snapshot_url_from_rel_path(rel_path: str | None) -> str | None:
-    """Convert storage/gates/<filename> relative path to API snapshot URL."""
+    """Convert storage/gates/<filename> relative path to a short-lived HMAC signed snapshot URL."""
     if not rel_path:
         return None
     norm = rel_path.replace("\\", "/")
     if norm.startswith("gates/"):
         filename = norm.split("/", 1)[1]
         if filename and "/" not in filename and ".." not in filename:
-            return f"/api/v1/gates/snapshots/{filename}"
+            try:
+                exp_ts, sig = sign_snapshot_filename(filename)
+                return f"/api/v1/gates/snapshots/{filename}?exp={exp_ts}&sig={sig}"
+            except RuntimeError:
+                return f"/api/v1/gates/snapshots/{filename}"
     return None
 
 
@@ -1001,7 +1006,17 @@ class GateCameraService:
                 )
                 within_15m = (now_dt - paid_at_utc).total_seconds() <= 15 * 60
 
-            extra_due = max(0, computed_fee - paid_sum)
+            prepaid_grace_covered = (
+                session.status == "paid_waiting_exit"
+                and within_15m
+                and paid_sum >= session.estimated_fee_vnd
+            )
+            effective_fee = (
+                0
+                if is_monthly_free
+                else (paid_sum if prepaid_grace_covered else computed_fee)
+            )
+            extra_due = 0 if (is_monthly_free or prepaid_grace_covered) else max(0, computed_fee - paid_sum)
 
             # Branch A: Face Mismatch (deny barrier, warn kiosk)
             if not face_verified and not override_face:
@@ -1075,8 +1090,12 @@ class GateCameraService:
                     "message": "Cảnh báo: Khuôn mặt không khớp. Chưa mở barie — cần nhân viên xác nhận thủ công.",
                 }
 
-            # Branch B1: Allow Exit immediately (monthly pass OR prepaid within 15m with 0 remaining OR settled 0 remaining)
-            allow_prepaid = is_monthly_free or (session.status == "paid_waiting_exit" and extra_due == 0)
+            # Branch B1: Allow Exit immediately (monthly pass OR prepaid within 15m grace OR settled 0 remaining)
+            allow_prepaid = (
+                is_monthly_free
+                or prepaid_grace_covered
+                or (session.status == "paid_waiting_exit" and extra_due == 0)
+            )
             if allow_prepaid:
                 db.rollback()
                 with begin_immediate(db):
@@ -1135,7 +1154,7 @@ class GateCameraService:
                     "check_in_at": enriched.check_in_at,
                     "check_out_preview_at": now_dt,
                     "duration_minutes": enriched.duration_minutes or 0,
-                    "total_fee_vnd": computed_fee,
+                    "total_fee_vnd": effective_fee,
                     "paid_sum_vnd": paid_sum,
                     "remaining_vnd": 0,
                     "prepaid_within_15m": within_15m,

@@ -238,6 +238,7 @@ class Practical4ScreenTests(unittest.TestCase):
             json={
                 "id": 88001,
                 "gateway": "MBBank",
+                "accountNumber": "0123456789",
                 "transferType": "in",
                 "transferAmount": pay["amount_vnd"],
                 "content": f"MBVCB.9999.{expected_memo}.CT",
@@ -319,6 +320,7 @@ class Practical4ScreenTests(unittest.TestCase):
             json={
                 "id": 88002,
                 "gateway": "MBBank",
+                "accountNumber": "0123456789",
                 "transferType": "in",
                 "transferAmount": amount,
                 "content": f"CHUYEN KHOAN {memo}",
@@ -474,7 +476,14 @@ class Practical4ScreenTests(unittest.TestCase):
         self.client.post(
             "/api/v1/payments/webhook/sepay",
             headers={"Authorization": f"Apikey {self.TEST_SEPAY_KEY}"},
-            json={"id": 88003, "gateway": "MBBank", "transferType": "in", "transferAmount": amount, "content": memo},
+            json={
+                "id": 88003,
+                "gateway": "MBBank",
+                "accountNumber": "0123456789",
+                "transferType": "in",
+                "transferAmount": amount,
+                "content": memo,
+            },
         )
 
         r_kiosk = self.client.get("/api/v1/public/gate-kiosk")

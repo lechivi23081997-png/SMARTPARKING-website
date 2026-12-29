@@ -249,7 +249,7 @@ class Phase2UserExperienceTestCase(unittest.TestCase):
         self.assertEqual(r_prod.status_code, 403, r_prod.text)
         self.assertEqual(r_prod.json()["code"], "MOCK_WEBHOOK_FORBIDDEN")
 
-        # 3. Local confirm-demo in development settles payment and triggers exit barrier in mqtt_outbox
+        # 3. Local confirm-demo in development settles prepaid user payment WITHOUT prematurely opening exit barrier
         os.environ["ENVIRONMENT"] = "development"
         get_settings.cache_clear()
         r_confirm = self.client.post(f"/api/v1/payments/{pay['id']}/confirm-demo", headers=user_hdr)
@@ -257,23 +257,12 @@ class Phase2UserExperienceTestCase(unittest.TestCase):
         confirm = r_confirm.json()
         self.assertEqual(confirm["payment"]["status"], "paid")
         self.assertEqual(confirm["session_status"], "paid_waiting_exit")
-        self.assertTrue(confirm["barrier_command_enqueued"])
-        self.assertIsNotNone(confirm["barrier_command_id"])
+        self.assertFalse(confirm["barrier_command_enqueued"])
+        self.assertIsNone(confirm["barrier_command_id"])
 
         with self.SessionFactory() as db:
-            cmd = db.scalar(select(MqttOutbox).where(MqttOutbox.command_id == confirm["barrier_command_id"]))
-            self.assertIsNotNone(cmd)
-            assert cmd is not None
-            self.assertEqual(cmd.status, "pending")
-            self.assertIn("GATE-OUT-BARRIER", cmd.topic)
-
-            open_ev = db.scalar(
-                select(GateEvent).where(
-                    GateEvent.session_id == session_id,
-                    GateEvent.event_type == "barrier_open_commanded",
-                )
-            )
-            self.assertIsNotNone(open_ev)
+            # No premature exit barrier command until vehicle actually arrives at exit gate
+            self.assertEqual(len(db.scalars(select(MqttOutbox)).all()), 0)
 
             # Slot A03 remains occupied until exit sensor confirms vehicle actually left
             a03 = db.scalar(select(ParkingSlot).where(ParkingSlot.code == "A03"))

@@ -62,7 +62,7 @@ const EXPORT_ITEMS: { kind: AdminExportKind; title: string; desc: string }[] = [
   { kind: "bookings", title: "Danh sách đặt chỗ", desc: "Mã đặt chỗ, khung giờ, hạn giữ chỗ và trạng thái" },
   { kind: "gate-events", title: "Sự kiện cổng vào / ra", desc: "Nhật ký cảm biến, nhận diện biển số và lệnh mở barie" },
   { kind: "incidents", title: "Sự cố vận hành cổng", desc: "Cảnh báo từ nhân viên trực cổng và kết quả xử lý" },
-  { kind: "audit-logs", title: "Nhật ký kiểm soát", desc: "Toàn bộ lịch sử thao tác nhạy cảm (append-only)" },
+  { kind: "audit-logs", title: "Nhật ký kiểm soát", desc: "Toàn bộ lịch sử thao tác nhạy cảm (chỉ ghi thêm, không chỉnh sửa)" },
 ];
 
 export function AdminSystemPage() {
@@ -328,7 +328,7 @@ export function AdminSystemPage() {
           <section className="card" style={{ display: "grid", gap: "1rem" }}>
         <div className="card__header" style={{ marginBottom: 0 }}>
           <div>
-            <h2>Trung tâm Xuất Báo cáo CSV &amp; ZIP (Đọc trực tiếp từ SQLite)</h2>
+            <h2>Trung tâm Xuất Báo cáo CSV &amp; ZIP</h2>
             <p className="muted">
               Chỉ Quản trị viên có quyền tải dữ liệu. Toàn bộ tệp CSV dùng mã hóa UTF-8 BOM mở chuẩn tiếng Việt trong Excel.
             </p>
@@ -376,7 +376,11 @@ export function AdminSystemPage() {
             <h2>Máy chủ bãi xe &amp; Sao lưu cơ sở dữ liệu trực tuyến</h2>
             <p className="muted">
               {health
-                ? `Cơ sở dữ liệu SQLite: ${health.dependencies.sqlite.status === "connected" ? "Hoạt động ổn định (WAL)" : "Cần kiểm tra"} · Điều khiển cổng MQTT: ${health.dependencies.mqtt.status === "connected" ? "Đã kết nối" : "Chưa bật broker"}`
+                ? `Cơ sở dữ liệu: ${health.dependencies.sqlite.status === "connected" ? "Hoạt động ổn định" : "Cần kiểm tra"} · Kết nối điều khiển cổng: ${
+                    health.dependencies.mqtt.status === "reachable" || health.dependencies.mqtt.status === "connected"
+                      ? "Đã kết nối"
+                      : "Chưa kết nối thiết bị cổng"
+                  }`
                 : "Đang kiểm tra trạng thái máy chủ..."}
             </p>
           </div>
@@ -388,7 +392,7 @@ export function AdminSystemPage() {
               onClick={() => void handleTriggerBackup()}
             >
               {backupBusy ? <Loader2 size={14} className="spinner" /> : <DatabaseBackup size={14} />}
-              <span>{backupBusy ? "Đang sao lưu..." : "Sao lưu SQLite ngay"}</span>
+              <span>{backupBusy ? "Đang sao lưu..." : "Sao lưu dữ liệu ngay"}</span>
             </button>
             <button type="button" className="btn btn--secondary btn--sm" onClick={() => void loadAll()}>
               <RefreshCw size={14} />

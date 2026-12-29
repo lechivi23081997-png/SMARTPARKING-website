@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from app.core.exceptions import (
     map_integrity_error,
 )
 from app.core.types import utc_now
+from app.models.billing import Payment
 from app.models.operations import ParkingSession
 from app.repositories.operations_repo import BookingRepository, SessionRepository
 from app.repositories.parking_repo import ParkingRepository
@@ -248,6 +250,20 @@ class ParkingSessionService:
 
         computed_final = self.calculate_session_fee(session, out_utc)
         paid_sum = self.session_repo.get_paid_sum(db, session.id)
+
+        # Honor 15-minute exit grace window after prepayment so bracket boundary jumps
+        # while driving to the exit gate do not turn a prepaid session into exited_unpaid.
+        if session.status == "paid_waiting_exit" and paid_sum >= session.estimated_fee_vnd and computed_final > paid_sum:
+            latest_paid = db.scalar(
+                select(Payment)
+                .where(Payment.session_id == session.id, Payment.status == "paid")
+                .order_by(Payment.paid_at.desc(), Payment.id.desc())
+                .limit(1)
+            )
+            if latest_paid is not None and latest_paid.paid_at is not None:
+                paid_at_utc = _as_utc(latest_paid.paid_at)
+                if 0 <= (out_utc - paid_at_utc).total_seconds() <= 15 * 60:
+                    computed_final = paid_sum
 
         old_status = session.status
         session.check_out_at = out_utc

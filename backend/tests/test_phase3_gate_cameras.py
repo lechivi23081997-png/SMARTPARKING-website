@@ -105,7 +105,7 @@ class Phase3GateCamerasTestCase(unittest.TestCase):
 
     def _track_snapshot_url(self, url: str | None) -> None:
         if url and url.startswith("/api/v1/gates/snapshots/"):
-            fname = url.rsplit("/", 1)[-1]
+            fname = url.split("?", 1)[0].rsplit("/", 1)[-1]
             self.created_snapshot_files.append(DEFAULT_STORAGE_ROOT / "gates" / fname)
 
     def _login(self, phone: str, password: str = "DemoPass@123") -> dict[str, str]:
@@ -187,8 +187,8 @@ class Phase3GateCamerasTestCase(unittest.TestCase):
         self._track_snapshot_url(out_data["exit_plate_url"])
         self.assertTrue(out_data["plate_matched"])
         self.assertTrue(out_data["face_matched"])
-        self.assertEqual(out_data["entry_face_url"], in_data["entry_face_url"])
-        self.assertEqual(out_data["entry_plate_url"], in_data["entry_plate_url"])
+        self.assertEqual(out_data["entry_face_url"].split("?", 1)[0], in_data["entry_face_url"].split("?", 1)[0])
+        self.assertEqual(out_data["entry_plate_url"].split("?", 1)[0], in_data["entry_plate_url"].split("?", 1)[0])
         self.assertIsNotNone(out_data["exit_face_url"])
         self.assertIsNotNone(out_data["exit_plate_url"])
         self.assertTrue(out_data["payment_required"])

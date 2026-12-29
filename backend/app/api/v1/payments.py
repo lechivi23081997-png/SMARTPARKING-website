@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 
 from app.api.v1.deps import TokenContext, require_roles
 from app.core.config import get_settings
-from app.core.database import get_db
-from app.core.exceptions import ForbiddenError, UnauthorizedError
+from app.core.database import begin_immediate, get_db
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
 from app.repositories.billing_repo import BillingRepository
 from app.repositories.device_repo import MqttOutboxRepository
 from app.repositories.operations_repo import SessionRepository
@@ -22,6 +22,7 @@ from app.schemas.billing import (
     SePayWebhookResponse,
     to_payment_response,
 )
+from app.services.audit_log_service import AuditLogService
 from app.services.gate_kiosk_state import gate_kiosk_state
 from app.services.payment_service import PaymentService
 
@@ -191,6 +192,33 @@ def sepay_payment_webhook(
             message="Ignored non-incoming bank transfer.",
         )
 
+    expected_acc = re.sub(r"\s+", "", get_settings().BANK_ACCOUNT_NUMBER or "")
+    received_acc = re.sub(r"\s+", "", body.accountNumber or "")
+    if expected_acc and received_acc != expected_acc:
+        if db.in_transaction():
+            db.rollback()
+        with begin_immediate(db):
+            AuditLogService().record(
+                db,
+                actor_account_id=None,
+                actor_role="system",
+                action="SEPAY_ACCOUNT_MISMATCH",
+                entity_type="payment",
+                entity_id=f"sepay-{body.id}",
+                after={
+                    "expected_account": expected_acc,
+                    "received_account": received_acc or None,
+                    "transfer_amount": body.transferAmount,
+                    "content": body.content,
+                },
+                reason="SePay webhook accountNumber does not match configured BANK_ACCOUNT_NUMBER",
+            )
+        return SePayWebhookResponse(
+            success=True,
+            ignored=True,
+            message="Ignored transfer for non-matching bank account.",
+        )
+
     payment_code = _extract_sepay_payment_code(db, body)
     if db.in_transaction():
         db.rollback()
@@ -201,18 +229,47 @@ def sepay_payment_webhook(
             message="No Smart Parking payment code found in transfer content.",
         )
 
-    payment, _txs, replayed = PaymentService().process_webhook(
-        db,
-        provider="sepay",
-        provider_tx_id=str(body.id),
-        idempotency_key=f"sepay-{body.id}",
-        payment_code=payment_code,
-        amount_vnd=body.transferAmount,
-        status="success",
-        raw_payload=body.model_dump_json(),
-    )
+    try:
+        payment, _txs, replayed = PaymentService().process_webhook(
+            db,
+            provider="sepay",
+            provider_tx_id=str(body.id),
+            idempotency_key=f"sepay-{body.id}",
+            payment_code=payment_code,
+            amount_vnd=body.transferAmount,
+            status="success",
+            raw_payload=body.model_dump_json(),
+        )
+    except (ConflictError, NotFoundError) as exc:
+        if exc.code in ("PAYMENT_NOT_SETTLEABLE", "PAYMENT_NOT_FOUND"):
+            if db.in_transaction():
+                db.rollback()
+            with begin_immediate(db):
+                AuditLogService().record(
+                    db,
+                    actor_account_id=None,
+                    actor_role="system",
+                    action="SEPAY_UNMATCHED_OR_DUPLICATE_TRANSFER",
+                    entity_type="payment",
+                    entity_id=f"sepay-{body.id}",
+                    after={
+                        "payment_code": payment_code,
+                        "transfer_amount": body.transferAmount,
+                        "error_code": exc.code,
+                        "content": body.content,
+                    },
+                    reason=f"SePay transfer could not settle ({exc.code}); flagged for Admin refund/review",
+                )
+            return SePayWebhookResponse(
+                success=True,
+                ignored=True,
+                payment_code=payment_code,
+                message=f"Ignored & logged for Admin review ({exc.code}).",
+            )
+        raise
+
     session = SessionRepository().get_by_id(db, payment.session_id)
-    if payment.status == "paid":
+    if payment.status == "paid" and not replayed:
         gate_kiosk_state.mark_session_paid(
             payment.session_id,
             plate_number=session.entry_plate_number if session else None,

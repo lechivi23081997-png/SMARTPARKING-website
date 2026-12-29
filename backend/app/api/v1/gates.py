@@ -2,13 +2,15 @@
 
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.v1.deps import TokenContext, require_roles
+from app.api.v1.deps import TokenContext, _bearer_scheme, get_current_token_context, require_roles
 from app.api.v1.sessions import enrich_sessions
 from app.core.database import get_db
-from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.exceptions import BadRequestError, ForbiddenError, NotFoundError, UnauthorizedError
+from app.core.security import verify_snapshot_signature
 from app.core.storage import DEFAULT_STORAGE_ROOT, resolve_storage_path
 from app.schemas.billing import SessionResponse
 from app.schemas.booking import WalkInDecisionResponse, WalkInEntryRequest
@@ -131,11 +133,33 @@ def gate_manual_override(
 
 
 @router.get("/snapshots/{filename}")
-def get_gate_snapshot_image(filename: str) -> FileResponse:
-    """Serve stored gate verification snapshots strictly from storage/gates/."""
+def get_gate_snapshot_image(
+    filename: str,
+    exp: int | None = Query(default=None),
+    sig: str | None = Query(default=None),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Serve stored gate verification snapshots via short-lived HMAC signed URL or Operator/Admin JWT."""
     clean = filename.strip()
     if not clean or "/" in clean or "\\" in clean or ".." in clean:
         raise BadRequestError("Invalid snapshot filename.", code="INVALID_STORAGE_PATH")
+
+    authorized = False
+    if exp is not None and sig is not None and verify_snapshot_signature(clean, exp, sig):
+        authorized = True
+    elif credentials is not None:
+        ctx = get_current_token_context(credentials=credentials, db=db)
+        if ctx.role not in ("operator", "admin"):
+            raise ForbiddenError("Insufficient permissions to view gate snapshots.", code="FORBIDDEN")
+        authorized = True
+
+    if not authorized:
+        raise UnauthorizedError(
+            "Snapshot requires a valid signed URL or Operator/Admin Bearer token.",
+            code="SNAPSHOT_AUTH_REQUIRED",
+        )
+
     file_path = resolve_storage_path(f"gates/{clean}", DEFAULT_STORAGE_ROOT)
     if not file_path.exists() or not file_path.is_file():
         raise NotFoundError("Snapshot image not found.", code="SNAPSHOT_NOT_FOUND")

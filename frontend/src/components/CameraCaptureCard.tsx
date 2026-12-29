@@ -57,7 +57,7 @@ export function buildSimulatorFrameDataUrl(options: {
   ctx.fillText(`${options.camCode} · ${options.laneLabel}`, 14, 24);
   ctx.fillStyle = "#4ade80";
   ctx.font = "12px monospace";
-  ctx.fillText("SIMULATOR", 392, 24);
+  ctx.fillText("ẢNH MẪU", 398, 24);
 
   if (options.kind === "plate") {
     ctx.fillStyle = "#f8fafc";
@@ -91,7 +91,7 @@ export function buildSimulatorFrameDataUrl(options: {
 
     ctx.fillStyle = "#38bdf8";
     ctx.font = "bold 12px monospace";
-    ctx.fillText("FACE ROI 96%", 162, 74);
+    ctx.fillText("KHUNG MẶT 96%", 162, 74);
   }
 
   ctx.fillStyle = "rgba(2, 6, 23, 0.85)";

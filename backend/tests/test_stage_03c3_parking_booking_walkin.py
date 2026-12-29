@@ -387,8 +387,8 @@ class Stage03C3ParkingBookingWalkinTestCase(unittest.TestCase):
             json={"plate_number": "51A-200.02", "vehicle_type": "car"},
         ).json()
 
-        start = datetime(2026, 6, 1, 10, 0, 0, tzinfo=timezone.utc)
-        end = datetime(2026, 6, 1, 12, 0, 0, tzinfo=timezone.utc)
+        start = (datetime.now(timezone.utc) + timedelta(minutes=10)).replace(microsecond=0)
+        end = start + timedelta(hours=2)
 
         # User 2 cannot book using User 1's vehicle -> 403
         forbid_v = self.client.post(
@@ -429,7 +429,10 @@ class Stage03C3ParkingBookingWalkinTestCase(unittest.TestCase):
         )
         self.assertEqual(bk_ok.status_code, 201, bk_ok.text)
         bk1_id = bk_ok.json()["id"]
-        self.assertEqual(bk_ok.json()["grace_expires_at"], "2026-06-01T10:15:00Z")
+        self.assertEqual(
+            bk_ok.json()["grace_expires_at"],
+            (start + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
 
         # Overlapping booking on A-01 by User 2 rejected -> 409 OVERLAPPING_BOOKING
         bk_overlap = self.client.post(

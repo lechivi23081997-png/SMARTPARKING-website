@@ -8,6 +8,33 @@ from sqlalchemy.engine import URL
 
 BACKEND_ROOT = Path(__file__).resolve().parents[2]
 
+INSECURE_JWT_PLACEHOLDERS = ("replace_with", "changeme", "dev-secret")
+INSECURE_DEFAULT_STAFF_PASSWORDS = frozenset({"Admin@123456", "Operator@123456"})
+
+
+def validate_production_security(cfg: "Settings") -> None:
+    """Fail-fast guard blocking weak/placeholder secrets or default staff seed passwords in production."""
+    if cfg.ENVIRONMENT.strip().lower() != "production":
+        return
+
+    secret = cfg.JWT_SECRET_KEY.strip()
+    secret_lower = secret.lower()
+    if len(secret) < 32 or any(marker in secret_lower for marker in INSECURE_JWT_PLACEHOLDERS):
+        raise RuntimeError(
+            "Production startup refused: JWT_SECRET_KEY must be at least 32 characters "
+            "and must not contain placeholder values (replace_with, changeme, dev-secret)."
+        )
+
+    if cfg.AUTO_SEED_FIXED_ACCOUNTS:
+        if (
+            cfg.DEFAULT_ADMIN_PASSWORD in INSECURE_DEFAULT_STAFF_PASSWORDS
+            or cfg.DEFAULT_OPERATOR_PASSWORD in INSECURE_DEFAULT_STAFF_PASSWORDS
+        ):
+            raise RuntimeError(
+                "Production startup refused: AUTO_SEED_FIXED_ACCOUNTS cannot run with default "
+                "sample passwords (Admin@123456 / Operator@123456). Set strong passwords or disable auto-seed."
+            )
+
 
 class Settings(BaseSettings):
     """Centralized backend configuration."""

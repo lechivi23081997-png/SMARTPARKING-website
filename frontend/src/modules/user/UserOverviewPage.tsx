@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   CalendarCheck,
@@ -59,6 +59,7 @@ export function UserOverviewPage() {
 
   const [activeZoneId, setActiveZoneId] = useState<number | null>(null);
   const [findPlateInput, setFindPlateInput] = useState("");
+  const initializedFindPlateRef = useRef(false);
   const [foundCar, setFoundCar] = useState<FindCarResponse | null>(null);
   const [showRouteOverlay, setShowRouteOverlay] = useState(false);
   const [editingLocation, setEditingLocation] = useState(false);
@@ -90,7 +91,8 @@ export function UserOverviewPage() {
           fetchMySessions(token),
         ]);
         setVehicle(veh);
-        if (veh && !findPlateInput && !silent) {
+        if (veh && !initializedFindPlateRef.current) {
+          initializedFindPlateRef.current = true;
           setFindPlateInput(veh.plate_number);
         }
         setZones(zRows);
@@ -121,7 +123,7 @@ export function UserOverviewPage() {
         }
       }
     },
-    [token, findPlateInput],
+    [token],
   );
 
   useEffect(() => {

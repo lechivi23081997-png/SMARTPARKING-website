@@ -55,6 +55,7 @@ export function UserSessionsPage() {
   const activePaymentRef = useRef<PaymentResponse | null>(null);
   activePaymentRef.current = activePayment;
   const [copiedCode, setCopiedCode] = useState(false);
+  const [qrImgFailed, setQrImgFailed] = useState(false);
 
   const [refundPaymentId, setRefundPaymentId] = useState("");
   const [refundAmount, setRefundAmount] = useState("");
@@ -236,6 +237,10 @@ export function UserSessionsPage() {
       ? activePayment.qr_payload
       : null);
 
+  useEffect(() => {
+    setQrImgFailed(false);
+  }, [qrImageUrl]);
+
   return (
     <>
       {error && <div className="alert alert--error">{error}</div>}
@@ -247,7 +252,7 @@ export function UserSessionsPage() {
           <div>
             <h2>Xe đang gửi &amp; Thanh toán VietQR (MB Bank)</h2>
             <p className="muted">
-              Mã QR khóa cứng chính xác số tiền và nội dung chuyển khoản gắn mã phiên + biển số; thanh toán xong barie cổng ra tự động mở.
+              Mã QR khóa cứng chính xác số tiền và nội dung chuyển khoản gắn mã phiên + biển số. Thanh toán xong, bạn có 15 phút để đưa xe ra cổng.
             </p>
           </div>
           <button type="button" className="btn btn--secondary btn--sm" onClick={() => void loadSessions(false)}>
@@ -346,7 +351,7 @@ export function UserSessionsPage() {
             )}
 
             <div style={{ display: "flex", alignItems: "flex-start", gap: "1.35rem", flexWrap: "wrap", width: "100%" }}>
-              {qrImageUrl ? (
+              {qrImageUrl && !qrImgFailed ? (
                 <div
                   style={{
                     background: "#ffffff",
@@ -360,10 +365,11 @@ export function UserSessionsPage() {
                     src={qrImageUrl}
                     alt={`Mã VietQR ${lockedMemo}`}
                     style={{ width: "196px", height: "196px", objectFit: "contain" }}
+                    onError={() => setQrImgFailed(true)}
                   />
                 </div>
               ) : (
-                activePayment.qr_payload && (
+                (activePayment.qr_payload || lockedMemo) && (
                   <div
                     style={{
                       background: "#ffffff",
@@ -374,7 +380,7 @@ export function UserSessionsPage() {
                     }}
                     aria-label="Mã QR thanh toán"
                   >
-                    <QRCodeSVG value={activePayment.qr_payload} size={172} level="M" />
+                    <QRCodeSVG value={activePayment.qr_payload || lockedMemo} size={172} level="M" />
                   </div>
                 )
               )}
@@ -388,7 +394,7 @@ export function UserSessionsPage() {
                 <div>
                   <StatusBadge tone={activePayment.status === "paid" ? "ok" : "warn"}>
                     {activePayment.status === "paid"
-                      ? "Đã thanh toán — Barie đã nhận lệnh mở"
+                      ? "Đã thanh toán — Bạn có 15 phút đưa xe ra cổng"
                       : "Đang chờ nhận tiền (tự kiểm tra mỗi 3 giây)..."}
                   </StatusBadge>
                 </div>
