@@ -54,10 +54,10 @@ export function GuestPricingPage() {
               <tr>
                 <th>Gói giá</th>
                 <th>Loại xe</th>
-                <th>Thời gian đầu</th>
-                <th>Phí mở đầu</th>
-                <th>Phí tính thêm</th>
-                <th>Giữ chỗ đặt trước</th>
+                <th className="col-num">Thời gian đầu</th>
+                <th className="col-num">Phí mở đầu</th>
+                <th className="col-num">Phí phụ trội</th>
+                <th className="col-num">Giữ chỗ</th>
               </tr>
             </thead>
             <tbody>
@@ -65,12 +65,12 @@ export function GuestPricingPage() {
                 <tr key={cfg.id}>
                   <td><strong>{cfg.name}</strong></td>
                   <td>{getVehicleTypeLabel(cfg.vehicle_type)}</td>
-                  <td className="mono">{cfg.base_minutes} phút</td>
-                  <td className="mono"><strong>{formatVnd(cfg.base_fee_vnd)}</strong></td>
-                  <td className="mono">
+                  <td className="mono col-num">{cfg.base_minutes} phút</td>
+                  <td className="mono col-num"><strong>{formatVnd(cfg.base_fee_vnd)}</strong></td>
+                  <td className="mono col-num">
                     +{formatVnd(cfg.extra_unit_fee_vnd)} / {cfg.extra_unit_minutes} phút
                   </td>
-                  <td className="mono">{cfg.grace_period_minutes} phút</td>
+                  <td className="mono col-num">{cfg.grace_period_minutes} phút</td>
                 </tr>
               ))}
             </tbody>

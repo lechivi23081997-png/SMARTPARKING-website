@@ -10,17 +10,22 @@ import {
   RefreshCw,
 } from "lucide-react";
 import {
+  adminClaimWalkInVehicle,
   adminCreateCamera,
   adminCreateDevice,
   adminDownloadReport,
   adminGetPaymentDetail,
+  adminListAuditLogs,
   adminListCameras,
   adminListDeletionQueue,
   adminListDevices,
   adminListIncidents,
   adminListPayments,
+  adminListPlateChanges,
   adminListSqliteBackups,
+  adminListUsersDetailed,
   adminResolveIncident,
+  adminReviewPlateChange,
   adminReviewRefund,
   adminTriggerSqliteBackup,
   adminUpdateCamera,
@@ -34,12 +39,15 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import type {
+  AdminDetailedUserResponse,
+  AuditLogResponse,
   CameraResponse,
   DeviceResponse,
   FileDeletionQueueResponse,
   IncidentResponse,
   PaymentDetailResponse,
   PaymentResponse,
+  PlateChangeResponse,
   SqliteBackupResponse,
 } from "../../types/api";
 import type { SystemHealthResponse } from "../../types/health";
@@ -53,6 +61,8 @@ import {
   getLaneLabel,
   getPaymentMethodLabel,
   getPaymentStatusMeta,
+  getRoleLabel,
+  getVehicleTypeLabel,
 } from "../../utils/labels";
 
 const EXPORT_ITEMS: { kind: AdminExportKind; title: string; desc: string }[] = [
@@ -77,10 +87,17 @@ export function AdminSystemPage() {
   const [backups, setBackups] = useState<SqliteBackupResponse[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<PaymentDetailResponse | null>(null);
   const [queue, setQueue] = useState<FileDeletionQueueResponse[]>([]);
+  const [plateChanges, setPlateChanges] = useState<PlateChangeResponse[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLogResponse[]>([]);
+  const [users, setUsers] = useState<AdminDetailedUserResponse[]>([]);
+
+  const [claimVehId, setClaimVehId] = useState("");
+  const [claimAccId, setClaimAccId] = useState("");
+  const [claimReason, setClaimReason] = useState("");
 
   const [downloading, setDownloading] = useState<AdminExportKind | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
-  const [subTab, setSubTab] = useState<"incidents" | "devices" | "refunds" | "exports" | "cleanup">("incidents");
+  const [subTab, setSubTab] = useState<"incidents" | "plates" | "devices" | "refunds" | "exports" | "cleanup">("incidents");
 
   const [resolvingCode, setResolvingCode] = useState<string | null>(null);
   const [resolveNote, setResolveNote] = useState("");
@@ -107,7 +124,7 @@ export function AdminSystemPage() {
     setLoading(true);
     setError(null);
     try {
-      const [h, d, c, p, q, incs, baks] = await Promise.all([
+      const [h, d, c, p, q, incs, baks, pcs, logs, usrs] = await Promise.all([
         fetchSystemHealth().catch(() => null),
         adminListDevices(token),
         adminListCameras(token),
@@ -115,6 +132,9 @@ export function AdminSystemPage() {
         adminListDeletionQueue(token),
         adminListIncidents(token, "all"),
         adminListSqliteBackups(token),
+        adminListPlateChanges(token),
+        adminListAuditLogs(token),
+        adminListUsersDetailed(token),
       ]);
       setHealth(h);
       setDevices(d);
@@ -123,6 +143,9 @@ export function AdminSystemPage() {
       setQueue(q);
       setIncidents(incs);
       setBackups(baks);
+      setPlateChanges(pcs);
+      setAuditLogs(logs);
+      setUsers(usrs);
     } catch (err) {
       setError(err instanceof ApiError ? err.detail : "Không thể tải dữ liệu hệ thống.");
     } finally {
@@ -289,10 +312,47 @@ export function AdminSystemPage() {
     }
   };
 
+  const handleReviewPlateChange = async (reqId: number, decision: "approved" | "rejected") => {
+    if (!token) return;
+    try {
+      await adminReviewPlateChange(
+        token,
+        reqId,
+        decision,
+        decision === "approved" ? "Quản trị viên duyệt đổi biển số" : "Từ chối do thông tin chưa khớp",
+      );
+      toast.success(decision === "approved" ? "Đã duyệt đổi biển số." : "Đã từ chối yêu cầu.");
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Không thể xử lý yêu cầu.");
+    }
+  };
+
+  const handleClaimWalkIn = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    try {
+      const v = await adminClaimWalkInVehicle(token, {
+        vehicle_id: Number(claimVehId),
+        target_account_id: Number(claimAccId),
+        ownership_verified: true,
+        reason: claimReason,
+      });
+      setClaimVehId("");
+      setClaimAccId("");
+      setClaimReason("");
+      toast.success(`Đã gắn xe ${v.plate_number} vào tài khoản #${v.account_id}.`);
+      await loadAll();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Không thể gắn xe khách vãng lai.");
+    }
+  };
+
   const getDeviceName = (deviceId: number) =>
     devices.find((d) => d.id === deviceId)?.name ?? `Thiết bị #${deviceId}`;
 
   const openIncidentCount = incidents.filter((i) => i.status === "open").length;
+  const pendingPlateCount = plateChanges.filter((p) => p.status === "pending").length;
 
   return (
     <>
@@ -300,13 +360,14 @@ export function AdminSystemPage() {
       {notice && <div className="alert alert--info">{notice}</div>}
 
       <section className="card" style={{ padding: "0.75rem 1rem" }}>
-        <div className="filter-row" role="tablist" aria-label="Công cụ quản trị nâng cao">
+        <div className="admin-subtabs" role="tablist" aria-label="Công cụ quản trị nâng cao">
           {[
             { id: "incidents", label: `Sự cố cổng (${openIncidentCount})` },
+            { id: "plates", label: `Đổi biển & Xe vãng lai (${pendingPlateCount})` },
             { id: "devices", label: `Thiết bị & Camera (${devices.length})` },
-            { id: "refunds", label: `Hoàn tiền & Đối soát (${payments.length})` },
-            { id: "exports", label: "Sao lưu & Xuất báo cáo" },
-            { id: "cleanup", label: `Dọn tệp (${queue.length})` },
+            { id: "refunds", label: `Hoàn tiền (${payments.length})` },
+            { id: "exports", label: "Báo cáo & Sao lưu" },
+            { id: "cleanup", label: `Xóa 7 ngày & Nhật ký (${queue.length})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -319,6 +380,74 @@ export function AdminSystemPage() {
           ))}
         </div>
       </section>
+
+      {subTab === "plates" && (
+        <section className="split-grid">
+          <article className="card">
+            <h2>Duyệt đổi biển số ({plateChanges.length})</h2>
+            {plateChanges.length === 0 ? (
+              <p className="muted">Chưa có yêu cầu đổi biển số.</p>
+            ) : (
+              <div className="table-scroll">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Biển số cũ → mới</th>
+                      <th>Loại xe</th>
+                      <th>Trạng thái</th>
+                      <th>Xử lý</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {plateChanges.map((req) => {
+                      const meta = getApprovalStatusMeta(req.status);
+                      return (
+                        <tr key={req.id}>
+                          <td className="mono">{req.old_plate_number} → <strong>{req.new_plate_number}</strong></td>
+                          <td>{getVehicleTypeLabel(req.new_vehicle_type)}</td>
+                          <td><StatusBadge tone={meta.tone}>{meta.label}</StatusBadge></td>
+                          <td>
+                            {req.status === "pending" && (
+                              <div className="filter-row">
+                                <button type="button" className="btn btn--sm" onClick={() => void handleReviewPlateChange(req.id, "approved")}>Duyệt</button>
+                                <button type="button" className="btn btn--secondary btn--sm" onClick={() => void handleReviewPlateChange(req.id, "rejected")}>Từ chối</button>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </article>
+
+          <article className="card">
+            <h2>Nhận xe khách vãng lai</h2>
+            <form className="form-grid" style={{ gridTemplateColumns: "1fr" }} onSubmit={handleClaimWalkIn}>
+              <div className="field">
+                <label htmlFor="cl-vid">Mã xe vãng lai</label>
+                <input id="cl-vid" className="input mono" type="number" min={1} required value={claimVehId} onChange={(e) => setClaimVehId(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="cl-aid">Tài khoản khách hàng</label>
+                <select id="cl-aid" className="select" required value={claimAccId} onChange={(e) => setClaimAccId(e.target.value)}>
+                  <option value="">-- Chọn khách hàng --</option>
+                  {users.filter((u) => u.role === "user").map((u) => (
+                    <option key={u.id} value={u.id}>{u.full_name || u.phone} ({u.phone})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="cl-reason">Ghi chú xác minh</label>
+                <input id="cl-reason" className="input" required minLength={3} value={claimReason} onChange={(e) => setClaimReason(e.target.value)} placeholder="Đã đối chiếu giấy tờ xe" />
+              </div>
+              <button className="btn btn--cta" type="submit">Xác nhận gắn xe</button>
+            </form>
+          </article>
+        </section>
+      )}
 
       {subTab === "exports" && (
         <>
@@ -784,11 +913,12 @@ export function AdminSystemPage() {
       )}
 
       {subTab === "cleanup" && (
+      <>
       <section className="card">
         <div className="card__header">
           <div>
-            <h2>Danh sách dọn ảnh và dữ liệu cũ tự động ({queue.length})</h2>
-            <p className="muted">Ảnh sự kiện cổng vào/ra quá 7 ngày sẽ được hệ thống dọn tự động.</p>
+            <h2>Hàng chờ xóa ảnh sau 7 ngày ({queue.length})</h2>
+            <p className="muted">Ảnh sự kiện cổng quá 7 ngày sẽ được hệ thống dọn tự động.</p>
           </div>
         </div>
         {queue.length === 0 ? (
@@ -821,6 +951,42 @@ export function AdminSystemPage() {
           </div>
         )}
       </section>
+
+      <section className="card">
+        <div className="card__header">
+          <div>
+            <h2>Nhật ký hệ thống ({auditLogs.length})</h2>
+            <p className="muted">Ghi nhận thao tác quản trị, đổi biển số, thanh toán và xử lý sự cố.</p>
+          </div>
+        </div>
+        {auditLogs.length === 0 ? (
+          <p className="muted">Chưa có nhật ký.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Thời điểm</th>
+                  <th>Vai trò</th>
+                  <th>Thao tác</th>
+                  <th>Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditLogs.slice(0, 30).map((log) => (
+                  <tr key={log.id}>
+                    <td className="mono">{formatDateTime(log.created_at)}</td>
+                    <td><StatusBadge tone="info">{getRoleLabel(log.actor_role)}</StatusBadge></td>
+                    <td className="mono">{log.action}</td>
+                    <td>{log.reason ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      </>
       )}
     </>
   );

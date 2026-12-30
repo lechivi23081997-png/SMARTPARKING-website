@@ -32,6 +32,42 @@ export function setSpeechEnabled(enabled: boolean): void {
   }
 }
 
+/**
+ * Format license plate for natural Vietnamese speech synthesis:
+ * strips '-', '.', '_' so TTS does not read punctuation, separates letter/digit groups,
+ * and splits 5-digit suffix into 3+2 digits (e.g. "51A-123.45" -> "51 A 123 45").
+ */
+export function formatPlateForSpeech(plate?: string | null): string {
+  if (!plate) return "";
+  const cleaned = plate
+    .trim()
+    .toUpperCase()
+    .replace(/[-._]+/g, " ")
+    .replace(/([A-Z])(\d)/g, "$1 $2")
+    .replace(/(\d)([A-Z])/g, "$1 $2")
+    .replace(/\b(\d{3})(\d{2})\b/g, "$1 $2")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned;
+}
+
+/**
+ * Format parking slot code for natural Vietnamese speech synthesis
+ * (e.g. "A01" -> "A 0 1", "B08" -> "B 0 8").
+ */
+export function formatSlotForSpeech(slot?: string | null): string {
+  if (!slot) return "";
+  const cleaned = slot
+    .trim()
+    .toUpperCase()
+    .replace(/[-._]+/g, " ")
+    .replace(/([A-Z])(\d)/g, "$1 $2")
+    .replace(/(\d)(?=\d)/g, "$1 ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned;
+}
+
 export function speakVietnamese(text: string, dedupeKey?: string): boolean {
   if (!isSpeechEnabled() || !isSpeechSupported()) return false;
   const clean = text.trim();
@@ -44,7 +80,7 @@ export function speakVietnamese(text: string, dedupeKey?: string): boolean {
     window.speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(clean);
     utterance.lang = "vi-VN";
-    utterance.rate = 1.0;
+    utterance.rate = 0.95;
     utterance.pitch = 1.0;
     const voices = window.speechSynthesis.getVoices();
     const viVoice = voices.find((v) => v.lang.toLowerCase().startsWith("vi"));

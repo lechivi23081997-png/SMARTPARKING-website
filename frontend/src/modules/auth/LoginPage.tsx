@@ -25,7 +25,7 @@ export function LoginPage() {
 
   if (isAuthenticated && account) {
     return (
-      <div className="auth-page-wrap">
+      <div className="auth-page-wrap auth-page-wrap--narrow">
         <section className="auth-card" style={{ display: "grid", gap: "1.1rem" }}>
           <div className="card__header" style={{ marginBottom: 0 }}>
             <div>
@@ -75,7 +75,7 @@ export function LoginPage() {
   };
 
   return (
-    <div className="auth-page-wrap">
+    <div className="auth-page-wrap auth-page-wrap--narrow">
       <div>
         <button type="button" className="nav-link" style={{ paddingLeft: 0 }} onClick={() => navigate("/")}>
           <ArrowLeft size={16} />
@@ -88,7 +88,7 @@ export function LoginPage() {
           <div>
             <h2>Đăng nhập Smart Parking</h2>
             <p className="muted">
-              Dùng chung cho Khách hàng, Nhân viên trực cổng và Quản trị viên. Hệ thống tự chuyển đến đúng màn hình làm việc theo vai trò.
+              Nhập số điện thoại và mật khẩu để truy cập tài khoản.
             </p>
           </div>
         </div>
@@ -136,7 +136,7 @@ export function LoginPage() {
             />
           </div>
 
-          <button className="btn btn--lg btn--cta" type="submit" disabled={submitting}>
+          <button className="btn btn--cta" type="submit" disabled={submitting} style={{ width: "100%", padding: "0.7rem 1rem" }}>
             {submitting ? <Loader2 size={17} className="spinner" /> : <LogIn size={17} />}
             <span>{submitting ? "Đang xác thực..." : "Đăng nhập"}</span>
           </button>
@@ -144,20 +144,21 @@ export function LoginPage() {
 
         <div
           style={{
-            marginTop: "1.35rem",
-            paddingTop: "1rem",
+            marginTop: "1.25rem",
+            paddingTop: "0.95rem",
             borderTop: "1px solid var(--border)",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             gap: "0.75rem",
             flexWrap: "wrap",
+            fontSize: "0.86rem",
           }}
         >
-          <span className="muted">Bạn là khách hàng mới chưa có tài khoản?</span>
+          <span className="muted">Chưa có tài khoản?</span>
           <button type="button" className="btn btn--secondary btn--sm" onClick={() => navigate("/register")}>
-            <span>Đăng ký tài khoản (3 bước)</span>
-            <ArrowRight size={15} />
+            <span>Đăng ký tài khoản</span>
+            <ArrowRight size={14} />
           </button>
         </div>
       </section>

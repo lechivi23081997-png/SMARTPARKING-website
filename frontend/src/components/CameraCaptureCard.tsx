@@ -197,7 +197,7 @@ export function CameraCaptureCard({
     <div className={`cam-card ${compact ? "cam-card--compact" : ""}`}>
       <div className="cam-card__head">
         <span className="cam-card__title">
-          <Video size={14} style={{ color: "var(--accent)" }} />
+          <Video size={14} style={{ color: "var(--text-muted)" }} />
           <span>{title}</span>
         </span>
         <div className="cam-mode-tabs">

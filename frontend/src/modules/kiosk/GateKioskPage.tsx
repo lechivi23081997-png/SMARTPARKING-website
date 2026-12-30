@@ -5,7 +5,7 @@ import { ApiError, fetchPublicGateKiosk, triggerMockPaymentWebhook } from "../..
 import { useAutoPolling } from "../../hooks/useAutoPolling";
 import type { PublicGateKioskResponse } from "../../types/api";
 import { formatDateTime, formatVnd } from "../../utils/labels";
-import { isSpeechEnabled, setSpeechEnabled, speakVietnamese } from "../../utils/speech";
+import { formatPlateForSpeech, isSpeechEnabled, setSpeechEnabled, speakVietnamese } from "../../utils/speech";
 
 export function GateKioskPage() {
   const [data, setData] = useState<PublicGateKioskResponse | null>(null);
@@ -45,18 +45,19 @@ export function GateKioskPage() {
   useEffect(() => {
     if (!data || !speechOn) return;
     if (data.status === "waiting_payment" && data.plate_number) {
+      const plate = formatPlateForSpeech(data.plate_number);
       speakVietnamese(
-        `Mời xe ${data.plate_number} thanh toán ${data.amount_vnd} đồng qua mã QR`,
+        `Mời xe ${plate} quét mã thanh toán ${data.amount_vnd} đồng trên màn hình.`,
         `wait-${data.payment_code ?? data.plate_number}-${data.amount_vnd}`,
       );
     } else if (data.status === "paid_open") {
       speakVietnamese(
-        "Đã thanh toán thành công. Mời xe di chuyển qua barie.",
+        "Thanh toán thành công. Cổng đã mở, mời xe di chuyển qua.",
         `paid-${data.plate_number ?? "open"}-${data.updated_at ?? ""}`,
       );
     } else if (data.status === "face_warning") {
       speakVietnamese(
-        "Cảnh báo xác thực khuôn mặt không khớp. Vui lòng đợi nhân viên trực cổng hỗ trợ.",
+        "Cảnh báo khuôn mặt chưa khớp. Vui lòng chờ nhân viên hỗ trợ.",
         `warn-${data.plate_number ?? "face"}-${data.updated_at ?? ""}`,
       );
     }
@@ -67,7 +68,7 @@ export function GateKioskPage() {
     setSpeechOn(next);
     setSpeechEnabled(next);
     if (next) {
-      speakVietnamese("Đã bật âm thanh hướng dẫn cổng ra");
+      speakVietnamese("Đã bật âm thanh hướng dẫn cổng ra.");
     }
   };
 
@@ -131,11 +132,11 @@ export function GateKioskPage() {
             <p className="kiosk-eyebrow">CỔNG RA BÃI ĐỖ XE THÔNG MINH</p>
             <h1 className="kiosk-hero-title">XIN CHÀO QUÝ KHÁCH</h1>
             <p className="kiosk-hero-subtitle">
-              Vui lòng tiến xe vào vạch dừng trước camera biển số & khuôn mặt để hệ thống kiểm tra tự động.
+              Tiến xe vào vạch dừng trước camera để hệ thống kiểm tra tự động.
             </p>
             <div className="kiosk-availability-pill">
               <span>Chỗ trống hiện tại trong bãi:</span>
-              <strong>
+              <strong className="mono">
                 {data?.available_slots ?? 0} / {data?.total_slots ?? 0} ô
               </strong>
             </div>
@@ -151,17 +152,17 @@ export function GateKioskPage() {
               <div className="kiosk-time-grid">
                 <div>
                   <span>Giờ vào bãi</span>
-                  <strong>{formatDateTime(data?.check_in_at)}</strong>
+                  <strong className="mono">{formatDateTime(data?.check_in_at)}</strong>
                 </div>
                 <div>
                   <span>Giờ kiểm tra ra</span>
-                  <strong>{formatDateTime(data?.check_out_at)}</strong>
+                  <strong className="mono">{formatDateTime(data?.check_out_at)}</strong>
                 </div>
               </div>
 
               <div className="kiosk-amount-box">
                 <span>SỐ TIỀN CẦN THANH TOÁN</span>
-                <strong className="kiosk-amount-value">{formatVnd(data?.amount_vnd ?? 0)}</strong>
+                <strong className="kiosk-amount-value mono">{formatVnd(data?.amount_vnd ?? 0)}</strong>
               </div>
 
               <div className="kiosk-transfer-box">
@@ -205,7 +206,7 @@ export function GateKioskPage() {
                 )}
               </div>
               <p className="kiosk-qr-note">
-                Barie sẽ tự động mở ngay khi ngân hàng xác nhận chuyển khoản thành công.
+                Barie tự mở ngay sau khi chuyển khoản thành công.
               </p>
             </div>
           </section>

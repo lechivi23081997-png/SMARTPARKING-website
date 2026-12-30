@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AuthGate } from "./components/AuthGate";
+import { TestGuideButton } from "./components/TestGuideButton";
 import { AuthProvider } from "./context/AuthContext";
 import { RouterProvider, useRouter } from "./context/RouterContext";
 import { ToastProvider } from "./context/ToastContext";
@@ -45,9 +46,9 @@ const OPERATOR_NAV: NavItem[] = [
 ];
 
 const ADMIN_NAV: NavItem[] = [
-  { path: "/admin", label: "Người dùng & Xe", icon: <Users size={17} /> },
-  { path: "/admin/zones", label: "Bãi xe & Bảng giá", icon: <Map size={17} /> },
-  { path: "/admin/revenue", label: "Doanh thu & Hóa đơn", icon: <Wallet size={17} /> },
+  { path: "/admin", label: "Bãi đỗ xe", icon: <Map size={17} /> },
+  { path: "/admin/users", label: "Khách hàng", icon: <Users size={17} /> },
+  { path: "/admin/revenue", label: "Doanh thu", icon: <Wallet size={17} /> },
   { path: "/admin/advanced", label: "Nâng cao", icon: <Settings2 size={17} /> },
 ];
 
@@ -134,10 +135,10 @@ function AppRoutes() {
       navItems={ADMIN_NAV}
     >
       <AuthGate requiredRoles={["admin"]} areaLabel="Quản trị hệ thống">
-        {path === "/admin/zones" && <AdminZonesPage />}
+        {path === "/admin/users" && <AdminUsersPage />}
         {path === "/admin/revenue" && <AdminDashboardPage />}
         {(path === "/admin/advanced" || path === "/admin/system") && <AdminSystemPage />}
-        {(path === "/admin" || path === "/admin/users") && <AdminUsersPage />}
+        {(path === "/admin" || path === "/admin/zones") && <AdminZonesPage />}
       </AuthGate>
     </WorkspaceLayout>
   );
@@ -149,6 +150,7 @@ export function App() {
       <RouterProvider>
         <AuthProvider>
           <AppRoutes />
+          <TestGuideButton />
         </AuthProvider>
       </RouterProvider>
     </ToastProvider>

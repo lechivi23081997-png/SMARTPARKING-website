@@ -71,9 +71,9 @@ export function GuestAvailabilityPage() {
                 <th>Tầng</th>
                 <th>Loại xe</th>
                 <th>Chỗ trống</th>
-                <th>Đang có xe</th>
-                <th>Đã đặt trước</th>
-                <th>Tổng sức chứa</th>
+                <th className="col-num">Đang có xe</th>
+                <th className="col-num">Đã đặt</th>
+                <th className="col-num">Tổng ô</th>
               </tr>
             </thead>
             <tbody>
@@ -89,9 +89,9 @@ export function GuestAvailabilityPage() {
                       {z.available_slots > 0 ? `${z.available_slots} chỗ trống` : "Hết chỗ"}
                     </StatusBadge>
                   </td>
-                  <td className="mono">{z.occupied_slots}</td>
-                  <td className="mono">{z.reserved_slots}</td>
-                  <td className="mono">{z.total_slots}</td>
+                  <td className="mono col-num">{z.occupied_slots}</td>
+                  <td className="mono col-num">{z.reserved_slots}</td>
+                  <td className="mono col-num">{z.total_slots}</td>
                 </tr>
               ))}
             </tbody>

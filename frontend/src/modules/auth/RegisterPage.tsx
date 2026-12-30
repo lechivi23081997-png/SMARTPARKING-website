@@ -254,9 +254,9 @@ export function RegisterPage() {
       <section className="auth-card">
         <div className="card__header">
           <div>
-            <h2>Đăng ký tài khoản Khách hàng</h2>
+            <h2>Đăng ký tài khoản</h2>
             <p className="muted">
-              Hoàn tất đủ 3 bước dưới đây để kích hoạt tài khoản gửi xe thông minh (chỉ dành cho Khách hàng).
+              Hoàn tất 3 bước để kích hoạt tài khoản gửi xe thông minh.
             </p>
           </div>
           <StatusBadge tone="info">Bước {step}/3</StatusBadge>
@@ -305,7 +305,7 @@ export function RegisterPage() {
                 <label htmlFor="reg-phone">Số điện thoại đăng nhập *</label>
                 <input
                   id="reg-phone"
-                  className="input"
+                  className="input mono"
                   type="tel"
                   required
                   minLength={8}
@@ -534,7 +534,7 @@ export function RegisterPage() {
                     <img
                       src={faceImageDataUrl}
                       alt="Ảnh khuôn mặt tải lên"
-                      style={{ maxHeight: "220px", borderRadius: "10px", objectFit: "cover" }}
+                      style={{ maxHeight: "220px", borderRadius: "6px", objectFit: "cover" }}
                     />
                     <button
                       type="button"

@@ -11,6 +11,7 @@ import {
   Map,
   RefreshCw,
   ScanFace,
+  Settings2,
   ShieldAlert,
   Volume2,
   VolumeX,
@@ -30,6 +31,7 @@ import {
   CameraCaptureCard,
   type CameraInputMode,
 } from "../../components/CameraCaptureCard";
+import { DetailModal } from "../../components/DetailModal";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
 import { useRouter } from "../../context/RouterContext";
@@ -39,9 +41,16 @@ import type {
   DeviceResponse,
   GateExitEvaluateResponse,
   MonitorSnapshotResponse,
+  SlotResponse,
 } from "../../types/api";
-import { formatVnd, getRoleLabel } from "../../utils/labels";
-import { isSpeechEnabled, setSpeechEnabled, speakVietnamese } from "../../utils/speech";
+import { formatDateTime, formatVnd, getRoleLabel, getSlotStatusMeta, getTicketTypeLabel } from "../../utils/labels";
+import {
+  formatPlateForSpeech,
+  formatSlotForSpeech,
+  isSpeechEnabled,
+  setSpeechEnabled,
+  speakVietnamese,
+} from "../../utils/speech";
 
 function getKioskStatusLabel(status: string | undefined): { label: string; tone: "ok" | "warn" | "error" | "info" | "neutral" } {
   switch (status) {
@@ -98,8 +107,9 @@ export function OperatorMonitorPage() {
   // Manual face override modal/inline
   const [overrideReason, setOverrideReason] = useState("Nhân viên xác nhận đúng chủ xe tại cổng ra");
 
-  // Compact secondary tools drawer (Emergency barrier + Plate correction)
-  const [toolPanel, setToolPanel] = useState<"none" | "emergency" | "fix_plate">("none");
+  // Modals for daily simplicity
+  const [selectedSlotModal, setSelectedSlotModal] = useState<SlotResponse | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [ovrLane, setOvrLane] = useState<"in" | "out">("out");
   const [ovrAction, setOvrAction] = useState<"open" | "close">("open");
   const [ovrReason, setOvrReason] = useState("");
@@ -152,14 +162,15 @@ export function OperatorMonitorPage() {
 
   useEffect(() => {
     if (!kiosk || !speechOn) return;
+    const plate = formatPlateForSpeech(kiosk.plate_number);
     if (kiosk.status === "face_warning") {
       speakVietnamese(
-        `Cảnh báo sai khuôn mặt xe ${kiosk.plate_number ?? ""}`,
+        `Cảnh báo khuôn mặt xe ${plate} không khớp.`,
         `mon-warn-${kiosk.plate_number ?? ""}-${kiosk.updated_at ?? ""}`,
       );
     } else if (kiosk.status === "paid_open") {
       speakVietnamese(
-        `Xe ${kiosk.plate_number ?? ""} đã thanh toán, mở barie cổng ra`,
+        `Xe ${plate} đã thanh toán, đang mở cổng ra.`,
         `mon-paid-${kiosk.plate_number ?? ""}-${kiosk.updated_at ?? ""}`,
       );
     }
@@ -230,7 +241,9 @@ export function OperatorMonitorPage() {
 
       toast.success(`Xe ${res.plate_number} vào ô ${res.slot_code} — Barie vào đã mở.`);
       if (speechOn) {
-        speakVietnamese(`Mời xe ${res.plate_number} vào vị trí ${res.slot_code}`);
+        const plate = formatPlateForSpeech(res.plate_number);
+        const slot = formatSlotForSpeech(res.slot_code);
+        speakVietnamese(`Mời xe ${plate} vào vị trí ${slot}.`);
       }
       await loadSnapshot(true);
     } catch (err) {
@@ -274,13 +287,22 @@ export function OperatorMonitorPage() {
 
       if (res.decision === "ALLOW_EXIT_PREPAID") {
         toast.success(res.message);
-        if (speechOn) speakVietnamese(`Xe ${res.plate_number} hợp lệ, mở barie cổng ra`);
+        if (speechOn) {
+          const plate = formatPlateForSpeech(res.plate_number);
+          speakVietnamese(`Xe ${plate} hợp lệ, đang mở cổng ra.`);
+        }
       } else if (res.decision === "REQUIRE_PAYMENT") {
         toast.info(res.message);
-        if (speechOn) speakVietnamese(`Xe ${res.plate_number} cần thanh toán ${res.remaining_vnd} đồng qua mã QR`);
+        if (speechOn) {
+          const plate = formatPlateForSpeech(res.plate_number);
+          speakVietnamese(`Xe ${plate} cần thanh toán ${res.remaining_vnd} đồng trên màn hình.`);
+        }
       } else {
         toast.warning(res.message);
-        if (speechOn) speakVietnamese(`Cảnh báo khuôn mặt xe ${res.plate_number} không khớp`);
+        if (speechOn) {
+          const plate = formatPlateForSpeech(res.plate_number);
+          speakVietnamese(`Cảnh báo khuôn mặt xe ${plate} không khớp.`);
+        }
       }
 
       await loadSnapshot(true);
@@ -346,7 +368,7 @@ export function OperatorMonitorPage() {
       });
       toast.success(`Đã gửi lệnh ${ovrAction === "open" ? "mở" : "đóng"} barie ${ovrLane === "in" ? "làn vào" : "làn ra"}.`);
       setOvrReason("");
-      setToolPanel("none");
+      setAdvancedOpen(false);
       await loadSnapshot(true);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Không thể gửi lệnh barie.");
@@ -372,16 +394,42 @@ export function OperatorMonitorPage() {
       setFixOldPlate("");
       setFixNewPlate("");
       setFixReason("");
-      setToolPanel("none");
+      setAdvancedOpen(false);
       await loadSnapshot(true);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.detail : "Không thể sửa biển số.");
     }
   };
 
+  const handleQuickOpenBarrier = async () => {
+    if (!token) return;
+    const dev = exitBarrier ?? entryBarrier;
+    if (!dev) {
+      toast.error("Chưa có thiết bị barie.");
+      return;
+    }
+    try {
+      await triggerManualOverride(token, {
+        device_id: dev.id,
+        lane_direction: exitBarrier ? "out" : "in",
+        action: "open",
+        reason: "Nhân viên bấm Mở barie trực tiếp",
+        session_id: snapshot?.latest_exit?.session_id ?? lastExitEval?.session_id ?? undefined,
+      });
+      toast.success("Đã gửi lệnh mở barie.");
+      await loadSnapshot(true);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.detail : "Không thể mở barie.");
+    }
+  };
+
   const openKioskTab = () => {
     window.open(`${window.location.origin}/#/gate-qr`, "_blank", "noopener,noreferrer");
   };
+
+  const selectedSlotSession = selectedSlotModal
+    ? openSessions.find((s) => s.slot_id === selectedSlotModal.id) ?? null
+    : null;
 
   // Derive top-row 4 snapshot frames + comparison metadata
   const latestEntry = snapshot?.latest_entry ?? null;
@@ -403,12 +451,18 @@ export function OperatorMonitorPage() {
       <aside className="monitor-sidebar">
         <div className="monitor-brand-row">
           <div>
-            <strong>TRẠM GIÁM SÁT CỔNG</strong>
-            <span>
-              {account ? getRoleLabel(account.role) : "Nhân viên"} · Đồng bộ 5 giây
-            </span>
+            <strong>TRẠM GIÁM SÁT</strong>
+            <span>{account ? getRoleLabel(account.role) : "Nhân viên"} · 5s</span>
           </div>
           <div className="monitor-brand-actions">
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              title="Mở màn hình QR cổng ra"
+              onClick={openKioskTab}
+            >
+              <ExternalLink size={14} />
+            </button>
             <button
               type="button"
               className="btn btn--secondary btn--sm"
@@ -420,7 +474,7 @@ export function OperatorMonitorPage() {
             <button
               type="button"
               className="btn btn--secondary btn--sm"
-              title={speechOn ? "Tắt giọng nói" : "Bật giọng nói"}
+              title={speechOn ? "Tắt loa" : "Bật loa"}
               onClick={toggleSpeech}
             >
               {speechOn ? <Volume2 size={14} /> : <VolumeX size={14} />}
@@ -439,18 +493,13 @@ export function OperatorMonitorPage() {
           </div>
         </div>
 
-        <button type="button" className="btn btn--cta btn--sm" style={{ width: "100%" }} onClick={openKioskTab}>
-          <ExternalLink size={15} />
-          <span>Mở màn hình QR cổng ra</span>
-        </button>
-
         {/* Highlight Info Card */}
         <section className={`monitor-card ${faceWarningActive ? "monitor-card--alert" : ""}`}>
           <div className="monitor-card__top">
-            <span className="monitor-label">PHÍ CỔNG RA</span>
+            <span className="monitor-label">TIỀN THU</span>
             <StatusBadge tone={kioskMeta.tone}>{kioskMeta.label}</StatusBadge>
           </div>
-          <div className="monitor-amount">{formatVnd(displayAmount)}</div>
+          <div className="monitor-amount mono">{formatVnd(displayAmount)}</div>
 
           <div className="monitor-plate-pair">
             <div>
@@ -468,9 +517,9 @@ export function OperatorMonitorPage() {
             {faceWarningActive ? (
               <span style={{ color: "#fca5a5", fontWeight: 700 }}>Cảnh báo: Khuôn mặt không khớp</span>
             ) : kiosk?.status === "idle" ? (
-              <span className="muted">Chờ xe đến kiểm tra cổng ra</span>
+              <span className="muted">Khuôn mặt: Chờ xe qua</span>
             ) : (
-              <span style={{ color: "#4ade80", fontWeight: 700 }}>Khuôn mặt hợp lệ</span>
+              <span style={{ color: "#4ade80", fontWeight: 700 }}>Khuôn mặt: Khớp</span>
             )}
           </div>
 
@@ -495,32 +544,34 @@ export function OperatorMonitorPage() {
           )}
         </section>
 
-        {/* 16-Slot Mini Grid */}
+        {/* 16-Slot Clickable Mini Grid */}
         <section className="monitor-card">
           <div className="monitor-card__top">
-            <span className="monitor-label">SƠ ĐỒ {slots.length || 16} Ô ĐỖ XE</span>
+            <span className="monitor-label">{slots.length || 16} Ô MINI</span>
             <div className="monitor-mini-legend">
               <i className="dot dot--ok" title="Trống" /> Trống
               <i className="dot dot--warn" title="Đã đặt" /> Đặt
-              <i className="dot dot--err" title="Có xe" /> Có xe
+              <i className="dot dot--err" title="Có xe" /> Đỗ
             </div>
           </div>
           <div className="monitor-mini-grid">
             {slots.map((s) => (
-              <div
+              <button
                 key={s.id}
-                className={`mini-slot ${getSlotMiniClass(s.status)}`}
-                title={`Ô ${s.code}`}
+                type="button"
+                className={`mini-slot mono ${getSlotMiniClass(s.status)}`}
+                title={`Xem chi tiết ô ${s.code}`}
+                onClick={() => setSelectedSlotModal(s)}
               >
                 {s.code}
-              </div>
+              </button>
             ))}
           </div>
         </section>
 
         {/* Quick Entry Form */}
         <form className="monitor-card" onSubmit={handleQuickEntry}>
-          <span className="monitor-label">CHO XE VÀO BÃI (1 CHẠM)</span>
+          <span className="monitor-label">CỔNG VÀO</span>
           <div className="monitor-inline-fields">
             <input
               className="input input--sm mono"
@@ -549,13 +600,13 @@ export function OperatorMonitorPage() {
             </div>
           </div>
           <button type="submit" className="btn btn--cta btn--sm" disabled={entryBusy} style={{ width: "100%" }}>
-            {entryBusy ? "Đang xử lý..." : "Cho xe vào & Mở barie"}
+            {entryBusy ? "Đang xử lý..." : "Cho xe vào"}
           </button>
         </form>
 
         {/* Quick Exit Controls */}
         <section className="monitor-card">
-          <span className="monitor-label">KIỂM TRA XE RA & MỞ CỔNG</span>
+          <span className="monitor-label">CỔNG RA</span>
           <select
             className="select input--sm"
             value={selectedExitPlate}
@@ -580,17 +631,14 @@ export function OperatorMonitorPage() {
               onClick={() => void handleEvaluateExit(true)}
             >
               <CheckCircle2 size={14} />
-              <span>Kiểm tra ra</span>
+              <span>Cho xe ra</span>
             </button>
             <button
               type="button"
               className="btn btn--sm btn--secondary"
-              disabled={exitBusy || openSessions.length === 0}
-              onClick={() => void handleEvaluateExit(false)}
-              title="Kiểm tra tình huống khuôn mặt không khớp"
+              onClick={() => void handleQuickOpenBarrier()}
             >
-              <AlertTriangle size={14} />
-              <span>Sai mặt</span>
+              <span>Mở barie</span>
             </button>
           </div>
 
@@ -604,92 +652,16 @@ export function OperatorMonitorPage() {
             {exitPassBusy ? "Đang xác nhận..." : "Xác nhận xe đã qua cổng ra"}
           </button>
 
-          <div className="monitor-footer-links">
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => setToolPanel(toolPanel === "emergency" ? "none" : "emergency")}
-            >
-              <ShieldAlert size={13} />
-              <span>Barie khẩn</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm"
-              onClick={() => setToolPanel(toolPanel === "fix_plate" ? "none" : "fix_plate")}
-            >
-              <Edit3 size={13} />
-              <span>Sửa biển số</span>
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate("/operator/spots")}>
-              <Map size={13} />
-            </button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate("/operator/logs")}>
-              <ClipboardList size={13} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            style={{ width: "100%" }}
+            onClick={() => setAdvancedOpen(true)}
+          >
+            <Settings2 size={14} />
+            <span>Nâng cao</span>
+          </button>
         </section>
-
-        {toolPanel === "emergency" && (
-          <form className="monitor-card" onSubmit={handleEmergencyBarrier}>
-            <span className="monitor-label">MỞ / ĐÓNG BARIE KHẨN CẤP</span>
-            <div className="monitor-btn-pair">
-              <select className="select input--sm" value={ovrLane} onChange={(e) => setOvrLane(e.target.value as "in" | "out")}>
-                <option value="out">Cổng ra</option>
-                <option value="in">Cổng vào</option>
-              </select>
-              <select className="select input--sm" value={ovrAction} onChange={(e) => setOvrAction(e.target.value as "open" | "close")}>
-                <option value="open">Mở barie</option>
-                <option value="close">Đóng barie</option>
-              </select>
-            </div>
-            <input
-              className="input input--sm"
-              value={ovrReason}
-              onChange={(e) => setOvrReason(e.target.value)}
-              placeholder="Lý do điều khiển khẩn cấp"
-              required
-              minLength={3}
-            />
-            <button type="submit" className="btn btn--sm btn--danger">
-              Thực hiện lệnh khẩn cấp
-            </button>
-          </form>
-        )}
-
-        {toolPanel === "fix_plate" && (
-          <form className="monitor-card" onSubmit={handleFixPlate}>
-            <span className="monitor-label">HIỆU CHỈNH BIỂN SỐ</span>
-            <select className="select input--sm" value={fixLane} onChange={(e) => setFixLane(e.target.value as "in" | "out")}>
-              <option value="out">Làn ra</option>
-              <option value="in">Làn vào</option>
-            </select>
-            <input
-              className="input input--sm mono"
-              value={fixOldPlate}
-              onChange={(e) => setFixOldPlate(e.target.value)}
-              placeholder="Biển số đọc nhầm"
-            />
-            <input
-              className="input input--sm mono"
-              value={fixNewPlate}
-              onChange={(e) => setFixNewPlate(e.target.value)}
-              placeholder="Biển số đúng"
-              required
-            />
-            <input
-              className="input input--sm"
-              value={fixReason}
-              onChange={(e) => setFixReason(e.target.value)}
-              placeholder="Lý do sửa"
-              required
-              minLength={3}
-            />
-            <button type="submit" className="btn btn--sm">
-              Lưu biển số mới
-            </button>
-          </form>
-        )}
       </aside>
 
       {/* MAIN AREA (~76% width): EXACT 2 ROWS x 4 COLUMNS */}
@@ -792,6 +764,201 @@ export function OperatorMonitorPage() {
           />
         </section>
       </main>
+
+      {/* POP-UP: CHI TIẾT Ô XE (16 Ô MINI) */}
+      <DetailModal
+        open={Boolean(selectedSlotModal)}
+        title={selectedSlotModal ? `Chi tiết ô ${selectedSlotModal.code}` : "Chi tiết ô xe"}
+        subtitle="Thông tin trực tiếp tại bãi xe"
+        onClose={() => setSelectedSlotModal(null)}
+        size="sm"
+        theme="dark"
+        footer={
+          <>
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => setSelectedSlotModal(null)}>
+              Đóng
+            </button>
+            {selectedSlotSession && (
+              <button
+                type="button"
+                className="btn btn--ok btn--sm"
+                onClick={() => {
+                  setSelectedExitPlate(selectedSlotSession.entry_plate_number);
+                  setSelectedSlotModal(null);
+                  void handleEvaluateExit(true);
+                }}
+              >
+                Cho xe ra
+              </button>
+            )}
+          </>
+        }
+      >
+        {selectedSlotModal && (
+          <div className="modal-kv-grid">
+            <div className="modal-kv">
+              <span className="modal-kv__label">Trạng thái</span>
+              <StatusBadge tone={getSlotStatusMeta(selectedSlotModal.status).tone}>
+                {getSlotStatusMeta(selectedSlotModal.status).label}
+              </StatusBadge>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Biển số</span>
+              <strong className="modal-kv__value mono">
+                {selectedSlotSession?.entry_plate_number ?? "—"}
+              </strong>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Giờ vào</span>
+              <strong className="modal-kv__value mono" style={{ fontSize: "0.84rem" }}>
+                {selectedSlotSession ? formatDateTime(selectedSlotSession.check_in_at) : "—"}
+              </strong>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Loại khách</span>
+              <strong className="modal-kv__value">
+                {selectedSlotSession ? getTicketTypeLabel(selectedSlotSession.ticket_type) : "—"}
+              </strong>
+            </div>
+          </div>
+        )}
+      </DetailModal>
+
+      {/* POP-UP: NÂNG CAO (SỬA BIỂN SỐ, GHI ĐÈ MẶT, BARIE KHẨN, LỊCH SỬ) */}
+      <DetailModal
+        open={advancedOpen}
+        title="Nâng cao — Điều khiển cổng"
+        subtitle="Các thao tác sửa biển số, ghi đè khuôn mặt và xử lý sự cố"
+        onClose={() => setAdvancedOpen(false)}
+        size="md"
+        theme="dark"
+      >
+        <div className="monitor-card" style={{ gap: "0.55rem" }}>
+          <span className="monitor-label">KIỂM THỬ &amp; GHI ĐÈ KHUÔN MẶT</span>
+          <div className="filter-row">
+            <button
+              type="button"
+              className="btn btn--sm btn--secondary"
+              disabled={exitBusy || openSessions.length === 0}
+              onClick={() => {
+                setAdvancedOpen(false);
+                void handleEvaluateExit(false);
+              }}
+            >
+              <AlertTriangle size={14} />
+              <span>Sai mặt</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn--sm btn--ok"
+              disabled={exitBusy || openSessions.length === 0}
+              onClick={() => {
+                setAdvancedOpen(false);
+                void handleEvaluateExit(false, true);
+              }}
+            >
+              <CheckCircle2 size={14} />
+              <span>Xác nhận thủ công</span>
+            </button>
+          </div>
+          <input
+            className="input input--sm"
+            value={overrideReason}
+            onChange={(e) => setOverrideReason(e.target.value)}
+            placeholder="Lý do ghi đè khuôn mặt"
+          />
+        </div>
+
+        <form className="monitor-card" onSubmit={handleFixPlate} style={{ gap: "0.55rem" }}>
+          <span className="monitor-label">
+            <Edit3 size={12} style={{ verticalAlign: "-1px", marginRight: "0.3rem" }} />
+            SỬA BIỂN SỐ THỦ CÔNG
+          </span>
+          <div className="monitor-btn-pair">
+            <select className="select input--sm" value={fixLane} onChange={(e) => setFixLane(e.target.value as "in" | "out")}>
+              <option value="out">Làn ra</option>
+              <option value="in">Làn vào</option>
+            </select>
+            <input
+              className="input input--sm mono"
+              value={fixOldPlate}
+              onChange={(e) => setFixOldPlate(e.target.value)}
+              placeholder="Biển số đọc nhầm"
+            />
+          </div>
+          <input
+            className="input input--sm mono"
+            value={fixNewPlate}
+            onChange={(e) => setFixNewPlate(e.target.value)}
+            placeholder="Biển số đúng"
+            required
+          />
+          <input
+            className="input input--sm"
+            value={fixReason}
+            onChange={(e) => setFixReason(e.target.value)}
+            placeholder="Lý do sửa"
+            required
+            minLength={3}
+          />
+          <button type="submit" className="btn btn--sm btn--cta">
+            Lưu biển số mới
+          </button>
+        </form>
+
+        <form className="monitor-card" onSubmit={handleEmergencyBarrier} style={{ gap: "0.55rem" }}>
+          <span className="monitor-label">
+            <ShieldAlert size={12} style={{ verticalAlign: "-1px", marginRight: "0.3rem" }} />
+            ĐIỀU KHIỂN BARIE KHẨN CẤP
+          </span>
+          <div className="monitor-btn-pair">
+            <select className="select input--sm" value={ovrLane} onChange={(e) => setOvrLane(e.target.value as "in" | "out")}>
+              <option value="out">Cổng ra</option>
+              <option value="in">Cổng vào</option>
+            </select>
+            <select className="select input--sm" value={ovrAction} onChange={(e) => setOvrAction(e.target.value as "open" | "close")}>
+              <option value="open">Mở barie</option>
+              <option value="close">Đóng barie</option>
+            </select>
+          </div>
+          <input
+            className="input input--sm"
+            value={ovrReason}
+            onChange={(e) => setOvrReason(e.target.value)}
+            placeholder="Lý do điều khiển khẩn cấp"
+            required
+            minLength={3}
+          />
+          <button type="submit" className="btn btn--sm btn--danger">
+            Thực hiện lệnh khẩn cấp
+          </button>
+        </form>
+
+        <div className="filter-row">
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => {
+              setAdvancedOpen(false);
+              navigate("/operator/spots");
+            }}
+          >
+            <Map size={14} />
+            <span>Bản đồ ô đỗ đầy đủ</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn--secondary btn--sm"
+            onClick={() => {
+              setAdvancedOpen(false);
+              navigate("/operator/logs");
+            }}
+          >
+            <ClipboardList size={14} />
+            <span>Lịch sử sự kiện Ra — Vào</span>
+          </button>
+        </div>
+      </DetailModal>
     </div>
   );
 }

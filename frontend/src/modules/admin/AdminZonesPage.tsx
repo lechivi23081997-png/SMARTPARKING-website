@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { CalendarCheck, Plus, RefreshCw, Wrench } from "lucide-react";
+import { Plus, RefreshCw, Wrench } from "lucide-react";
 import {
   adminCreatePricing,
   adminCreateSlot,
@@ -11,7 +11,7 @@ import {
   fetchPublicPricing,
   fetchPublicZonesSummary,
 } from "../../api/client";
-import { EmptyState } from "../../components/EmptyState";
+import { DetailModal } from "../../components/DetailModal";
 import { TableSkeleton } from "../../components/LoadingState";
 import { StatusBadge } from "../../components/StatusBadge";
 import { useAuth } from "../../context/AuthContext";
@@ -41,7 +41,12 @@ export function AdminZonesPage() {
   const [bookings, setBookings] = useState<AdminBookingItemResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+
+  // Modals
+  const [selectedSlot, setSelectedSlot] = useState<SlotResponse | null>(null);
+  const [addZoneOpen, setAddZoneOpen] = useState(false);
+  const [addSlotOpen, setAddSlotOpen] = useState(false);
+  const [addPricingOpen, setAddPricingOpen] = useState(false);
 
   const [zoneCode, setZoneCode] = useState("");
   const [zoneName, setZoneName] = useState("");
@@ -79,7 +84,7 @@ export function AdminZonesPage() {
         setSlotZoneId(String(z[0].zone_id));
       }
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Không thể tải dữ liệu khu vực, bảng giá và đặt chỗ.");
+      setError(err instanceof ApiError ? err.detail : "Không thể tải dữ liệu bãi đỗ xe.");
     } finally {
       setLoading(false);
     }
@@ -92,8 +97,6 @@ export function AdminZonesPage() {
   const handleCreateZone = async (e: FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    setError(null);
-    setNotice(null);
     try {
       const z = await adminCreateZone(token, {
         code: zoneCode,
@@ -103,18 +106,17 @@ export function AdminZonesPage() {
       });
       setZoneCode("");
       setZoneName("");
-      setNotice(`Đã thêm khu vực ${z.name} (${z.code}).`);
+      setAddZoneOpen(false);
+      toast.success(`Đã thêm khu vực ${z.name}.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Không thể tạo khu vực.");
+      toast.error(err instanceof ApiError ? err.detail : "Không thể tạo khu vực.");
     }
   };
 
   const handleCreateSlot = async (e: FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    setError(null);
-    setNotice(null);
     try {
       const s = await adminCreateSlot(token, {
         zone_id: Number(slotZoneId),
@@ -122,17 +124,16 @@ export function AdminZonesPage() {
         slot_type: slotType,
       });
       setSlotCode("");
-      setNotice(`Đã thêm ô đỗ ${s.code}.`);
+      setAddSlotOpen(false);
+      toast.success(`Đã thêm ô đỗ ${s.code}.`);
       await loadAll();
     } catch (err) {
-      setError(err instanceof ApiError ? err.detail : "Không thể thêm ô đỗ.");
+      toast.error(err instanceof ApiError ? err.detail : "Không thể thêm ô đỗ.");
     }
   };
 
   const handleToggleSlotStatus = async (slot: SlotResponse, nextStatus: "available" | "maintenance") => {
     if (!token) return;
-    setError(null);
-    setNotice(null);
     try {
       await adminUpdateSlotStatus(
         token,
@@ -140,14 +141,11 @@ export function AdminZonesPage() {
         nextStatus,
         nextStatus === "maintenance" ? `Chuyển ô ${slot.code} sang bảo trì` : `Mở lại ô ${slot.code} hoạt động`,
       );
-      const msg = `Đã cập nhật trạng thái ô ${slot.code} thành ${nextStatus === "maintenance" ? "Bảo trì" : "Trống"}.`;
-      setNotice(msg);
-      toast.success(msg);
+      toast.success(`Đã cập nhật ô ${slot.code} → ${nextStatus === "maintenance" ? "Bảo trì" : "Trống"}.`);
+      setSelectedSlot(null);
       await loadAll();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.detail : "Không thể đổi trạng thái ô đỗ.";
-      setError(msg);
-      toast.error(msg);
+      toast.error(err instanceof ApiError ? err.detail : "Không thể đổi trạng thái ô đỗ.");
     }
   };
 
@@ -186,8 +184,6 @@ export function AdminZonesPage() {
   const handleCreatePricing = async (e: FormEvent) => {
     e.preventDefault();
     if (!token) return;
-    setError(null);
-    setNotice(null);
     try {
       const cfg = await adminCreatePricing(token, {
         zone_id: prZoneId.trim() ? Number(prZoneId) : null,
@@ -200,120 +196,294 @@ export function AdminZonesPage() {
         effective_from: new Date().toISOString(),
       });
       setPrName("");
-      const msg = `Đã áp dụng bảng giá mới: ${cfg.name}.`;
-      setNotice(msg);
-      toast.success(msg);
+      setAddPricingOpen(false);
+      toast.success(`Đã áp dụng bảng giá: ${cfg.name}.`);
       await loadAll();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.detail : "Không thể lưu bảng giá.";
-      setError(msg);
-      toast.error(msg);
+      toast.error(err instanceof ApiError ? err.detail : "Không thể lưu bảng giá.");
     }
   };
 
   const getZoneName = (zoneId: number | null) => {
-    if (zoneId === null) return "Toàn bãi (Mặc định)";
-    const found = zones.find((z) => z.zone_id === zoneId);
-    return found ? found.name : `Khu #${zoneId}`;
+    if (zoneId === null) return "Toàn bãi";
+    return zones.find((z) => z.zone_id === zoneId)?.name ?? `Khu #${zoneId}`;
   };
+
+  const selectedSlotMeta = selectedSlot ? getSlotStatusMeta(selectedSlot.status) : null;
+  const selectedSlotCanToggle =
+    selectedSlot &&
+    (selectedSlot.status === "available" ||
+      selectedSlot.status === "maintenance" ||
+      selectedSlot.status === "blocked");
 
   return (
     <>
       {error && <div className="alert alert--error">{error}</div>}
-      {notice && <div className="alert alert--info">{notice}</div>}
 
-      <section className="split-grid">
-        <article className="card">
-          <h2>Thêm khu vực đỗ xe</h2>
-          <form className="form-grid" style={{ gridTemplateColumns: "1fr" }} onSubmit={handleCreateZone}>
-            <div className="field">
-              <label htmlFor="z-code">Mã khu vực (VD: CAR-C, MOTO-D)</label>
-              <input id="z-code" className="input" required value={zoneCode} onChange={(e) => setZoneCode(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="z-name">Tên khu vực</label>
-              <input id="z-name" className="input" required value={zoneName} onChange={(e) => setZoneName(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="z-type">Loại xe</label>
-              <select id="z-type" className="select" value={zoneType} onChange={(e) => setZoneType(e.target.value as "car" | "motorbike")}>
-                <option value="car">Ô tô</option>
-                <option value="motorbike">Xe máy</option>
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="z-floor">Tầng</label>
-              <input id="z-floor" className="input" required value={zoneFloor} onChange={(e) => setZoneFloor(e.target.value)} />
-            </div>
-            <button className="btn" type="submit">
-              <Plus size={15} />
-              <span>Thêm khu vực</span>
-            </button>
-          </form>
-        </article>
-
-        <article className="card">
-          <h2>Thêm ô đỗ mới</h2>
-          <form className="form-grid" style={{ gridTemplateColumns: "1fr" }} onSubmit={handleCreateSlot}>
-            <div className="field">
-              <label htmlFor="s-zone">Thuộc khu vực</label>
-              <select id="s-zone" className="select" required value={slotZoneId} onChange={(e) => setSlotZoneId(e.target.value)}>
-                {zones.map((z) => (
-                  <option key={z.zone_id} value={z.zone_id}>
-                    {z.name} ({getVehicleTypeLabel(z.vehicle_type)})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="s-code">Ký hiệu ô đỗ (VD: A09)</label>
-              <input id="s-code" className="input" required value={slotCode} onChange={(e) => setSlotCode(e.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="s-type">Loại ô</label>
-              <select id="s-type" className="select" value={slotType} onChange={(e) => setSlotType(e.target.value as "standard" | "ev" | "disabled" | "vip")}>
-                <option value="standard">Tiêu chuẩn</option>
-                <option value="ev">Sạc điện</option>
-                <option value="disabled">Ưu tiên</option>
-                <option value="vip">VIP</option>
-              </select>
-            </div>
-            <button className="btn" type="submit" disabled={zones.length === 0}>
-              <Plus size={15} />
-              <span>Thêm ô đỗ</span>
-            </button>
-          </form>
-        </article>
-      </section>
-
-      {/* Thiết lập bảng giá (Vé lượt / theo giờ / vé tháng) */}
+      {/* Tổng quan sức chứa theo khu vực + nút thêm mở Pop-up */}
       <section className="card">
         <div className="card__header">
           <div>
-            <h2>Thiết lập bảng giá (Vé lượt, theo giờ &amp; Vé tháng)</h2>
-            <p className="muted">Chọn nhanh mẫu gói giá hoặc tùy chỉnh đơn giá theo khu vực và loại xe.</p>
+            <h2>Sơ đồ &amp; Khu vực ({slots.length} ô)</h2>
+            <p className="muted">Bấm vào từng ô đỗ để xem chi tiết hoặc chuyển bảo trì.</p>
           </div>
           <div className="filter-row">
-            <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("car_single")}>
-              Mẫu Vé lượt Ô tô
+            <button type="button" className="btn btn--secondary btn--sm" onClick={() => setAddZoneOpen(true)}>
+              <Plus size={14} /> Thêm khu
             </button>
-            <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("moto_single")}>
-              Mẫu Vé lượt Xe máy
+            <button type="button" className="btn btn--cta btn--sm" onClick={() => setAddSlotOpen(true)}>
+              <Plus size={14} /> Thêm ô đỗ
             </button>
-            <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("car_monthly")}>
-              Mẫu Vé tháng Ô tô
-            </button>
-            <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("moto_monthly")}>
-              Mẫu Vé tháng Xe máy
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => void loadAll()}>
+              <RefreshCw size={14} />
             </button>
           </div>
         </div>
 
+        <div className="metrics-grid" style={{ marginBottom: "1rem" }}>
+          {zones.map((z) => (
+            <div key={z.zone_id} className="metric-card">
+              <div className="metric-card__top">
+                <span className="metric-card__label">{z.name} · Tầng {z.floor}</span>
+                <StatusBadge tone={z.available_slots > 0 ? "ok" : "error"}>
+                  {z.available_slots} trống
+                </StatusBadge>
+              </div>
+              <strong className="metric-card__value mono">
+                {z.available_slots}/{z.total_slots}
+              </strong>
+              <span className="metric-card__hint">
+                {getVehicleTypeLabel(z.vehicle_type)} · Có xe {z.occupied_slots} · Đặt {z.reserved_slots}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        {loading ? (
+          <TableSkeleton rows={3} />
+        ) : (
+          <div className="admin-slot-grid">
+            {slots.map((s) => {
+              const meta = getSlotStatusMeta(s.status);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`spot-tile spot-tile--${s.status}`}
+                  onClick={() => setSelectedSlot(s)}
+                  data-admin-slot={s.code}
+                >
+                  <div className="spot-tile__top">
+                    <span className="mono spot-tile__code">{s.code}</span>
+                    <StatusBadge tone={meta.tone}>{meta.label}</StatusBadge>
+                  </div>
+                  <span className="spot-tile__plate">{getZoneName(s.zone_id)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Bảng giá hiện hành */}
+      <section className="card">
+        <div className="card__header">
+          <div>
+            <h2>Bảng giá ({pricing.length})</h2>
+            <p className="muted">Đơn giá áp dụng tự động khi xe rời bãi.</p>
+          </div>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => setAddPricingOpen(true)}>
+            <Plus size={14} /> Thêm bảng giá
+          </button>
+        </div>
+        <div className="table-scroll">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Gói giá</th>
+                <th>Loại xe</th>
+                <th>Phạm vi</th>
+                <th className="col-num">Phí đầu</th>
+                <th className="col-num">Phí thêm</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pricing.map((p) => (
+                <tr key={p.id}>
+                  <td><strong>{p.name}</strong></td>
+                  <td>{getVehicleTypeLabel(p.vehicle_type)}</td>
+                  <td>{getZoneName(p.zone_id)}</td>
+                  <td className="mono col-num">{formatVnd(p.base_fee_vnd)} / {p.base_minutes}p</td>
+                  <td className="mono col-num">+{formatVnd(p.extra_unit_fee_vnd)} / {p.extra_unit_minutes}p</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Đặt chỗ gần đây */}
+      <section className="card">
+        <div className="card__header">
+          <div>
+            <h2>Đặt chỗ trước ({bookings.length})</h2>
+            <p className="muted">Theo dõi khách giữ chỗ 15 phút.</p>
+          </div>
+        </div>
+        {bookings.length === 0 ? (
+          <p className="muted">Chưa có đặt chỗ nào.</p>
+        ) : (
+          <div className="table-scroll">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Mã đặt chỗ</th>
+                  <th>Biển số</th>
+                  <th>Ô đỗ</th>
+                  <th>Hạn giữ chỗ</th>
+                  <th>Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody>
+                {bookings.slice(0, 15).map((b) => {
+                  const meta = getBookingStatusMeta(b.status);
+                  return (
+                    <tr key={b.id}>
+                      <td className="mono"><strong>{b.booking_code}</strong></td>
+                      <td className="mono">{b.plate_number ?? `#${b.vehicle_id}`}</td>
+                      <td className="mono">{b.slot_code ?? `#${b.slot_id}`}</td>
+                      <td className="mono">{formatDateTime(b.grace_expires_at)}</td>
+                      <td><StatusBadge tone={meta.tone}>{meta.label}</StatusBadge></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* POP-UP: CHI TIẾT & CHỈNH SỬA Ô ĐỖ */}
+      <DetailModal
+        open={Boolean(selectedSlot)}
+        title={selectedSlot ? `Chi tiết ô ${selectedSlot.code}` : "Chi tiết ô đỗ"}
+        subtitle={selectedSlot ? getZoneName(selectedSlot.zone_id) : undefined}
+        onClose={() => setSelectedSlot(null)}
+        size="sm"
+        footer={
+          <>
+            <button type="button" className="btn btn--secondary" onClick={() => setSelectedSlot(null)}>
+              Đóng
+            </button>
+            {selectedSlot && selectedSlotCanToggle && (
+              <button
+                type="button"
+                className="btn btn--cta"
+                onClick={() =>
+                  void handleToggleSlotStatus(
+                    selectedSlot,
+                    selectedSlot.status === "available" ? "maintenance" : "available",
+                  )
+                }
+              >
+                <Wrench size={14} />
+                <span>{selectedSlot.status === "available" ? "Chuyển bảo trì" : "Mở lại ô trống"}</span>
+              </button>
+            )}
+          </>
+        }
+      >
+        {selectedSlot && selectedSlotMeta && (
+          <div className="modal-kv-grid">
+            <div className="modal-kv">
+              <span className="modal-kv__label">Ký hiệu ô</span>
+              <strong className="modal-kv__value mono">{selectedSlot.code}</strong>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Trạng thái</span>
+              <StatusBadge tone={selectedSlotMeta.tone}>{selectedSlotMeta.label}</StatusBadge>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Khu vực</span>
+              <strong className="modal-kv__value">{getZoneName(selectedSlot.zone_id)}</strong>
+            </div>
+            <div className="modal-kv">
+              <span className="modal-kv__label">Loại ô</span>
+              <strong className="modal-kv__value">{getSlotTypeLabel(selectedSlot.slot_type)}</strong>
+            </div>
+          </div>
+        )}
+      </DetailModal>
+
+      {/* POP-UP: THÊM KHU VỰC */}
+      <DetailModal open={addZoneOpen} title="Thêm khu vực mới" onClose={() => setAddZoneOpen(false)} size="sm">
+        <form className="form-grid" style={{ gridTemplateColumns: "1fr" }} onSubmit={handleCreateZone}>
+          <div className="field">
+            <label htmlFor="z-code">Mã khu vực (VD: CAR-C)</label>
+            <input id="z-code" className="input" required value={zoneCode} onChange={(e) => setZoneCode(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="z-name">Tên khu vực</label>
+            <input id="z-name" className="input" required value={zoneName} onChange={(e) => setZoneName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="z-type">Loại xe</label>
+            <select id="z-type" className="select" value={zoneType} onChange={(e) => setZoneType(e.target.value as "car" | "motorbike")}>
+              <option value="car">Ô tô</option>
+              <option value="motorbike">Xe máy</option>
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="z-floor">Tầng</label>
+            <input id="z-floor" className="input" required value={zoneFloor} onChange={(e) => setZoneFloor(e.target.value)} />
+          </div>
+          <button className="btn btn--cta" type="submit">Lưu khu vực</button>
+        </form>
+      </DetailModal>
+
+      {/* POP-UP: THÊM Ô ĐỖ */}
+      <DetailModal open={addSlotOpen} title="Thêm ô đỗ mới" onClose={() => setAddSlotOpen(false)} size="sm">
+        <form className="form-grid" style={{ gridTemplateColumns: "1fr" }} onSubmit={handleCreateSlot}>
+          <div className="field">
+            <label htmlFor="s-zone">Thuộc khu vực</label>
+            <select id="s-zone" className="select" required value={slotZoneId} onChange={(e) => setSlotZoneId(e.target.value)}>
+              {zones.map((z) => (
+                <option key={z.zone_id} value={z.zone_id}>
+                  {z.name} ({getVehicleTypeLabel(z.vehicle_type)})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="s-code">Ký hiệu ô đỗ (VD: A09)</label>
+            <input id="s-code" className="input mono" required value={slotCode} onChange={(e) => setSlotCode(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="s-type">Loại ô</label>
+            <select id="s-type" className="select" value={slotType} onChange={(e) => setSlotType(e.target.value as "standard" | "ev" | "disabled" | "vip")}>
+              <option value="standard">Tiêu chuẩn</option>
+              <option value="ev">Sạc điện</option>
+              <option value="disabled">Ưu tiên</option>
+              <option value="vip">VIP</option>
+            </select>
+          </div>
+          <button className="btn btn--cta" type="submit" disabled={zones.length === 0}>Lưu ô đỗ</button>
+        </form>
+      </DetailModal>
+
+      {/* POP-UP: THÊM BẢNG GIÁ */}
+      <DetailModal open={addPricingOpen} title="Thêm bảng giá mới" onClose={() => setAddPricingOpen(false)} size="md">
+        <div className="filter-row">
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("car_single")}>Vé lượt Ô tô</button>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("moto_single")}>Vé lượt Xe máy</button>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("car_monthly")}>Vé tháng Ô tô</button>
+          <button type="button" className="btn btn--secondary btn--sm" onClick={() => applyPricingPreset("moto_monthly")}>Vé tháng Xe máy</button>
+        </div>
         <form className="form-grid" onSubmit={handleCreatePricing}>
           <div className="field">
-            <label htmlFor="pr-zone">Áp dụng cho khu vực</label>
+            <label htmlFor="pr-zone">Khu vực</label>
             <select id="pr-zone" className="select" value={prZoneId} onChange={(e) => setPrZoneId(e.target.value)}>
-              <option value="">Toàn bãi (Mặc định)</option>
+              <option value="">Toàn bãi</option>
               {zones.map((z) => (
                 <option key={z.zone_id} value={z.zone_id}>{z.name}</option>
               ))}
@@ -328,165 +498,27 @@ export function AdminZonesPage() {
           </div>
           <div className="field">
             <label htmlFor="pr-name">Tên gói giá</label>
-            <input id="pr-name" className="input" required value={prName} onChange={(e) => setPrName(e.target.value)} placeholder="Bảng giá Ô tô tiêu chuẩn" />
+            <input id="pr-name" className="input" required value={prName} onChange={(e) => setPrName(e.target.value)} placeholder="Vé lượt Ô tô" />
           </div>
           <div className="field">
             <label htmlFor="pr-bm">Thời gian đầu (phút)</label>
-            <input id="pr-bm" className="input" type="number" min={0} required value={prBaseMin} onChange={(e) => setPrBaseMin(e.target.value)} />
+            <input id="pr-bm" className="input mono" type="number" min={0} required value={prBaseMin} onChange={(e) => setPrBaseMin(e.target.value)} />
           </div>
           <div className="field">
-            <label htmlFor="pr-bf">Phí mở đầu (VND)</label>
-            <input id="pr-bf" className="input" type="number" min={0} required value={prBaseFee} onChange={(e) => setPrBaseFee(e.target.value)} />
+            <label htmlFor="pr-bf">Phí đầu (VND)</label>
+            <input id="pr-bf" className="input mono" type="number" min={0} required value={prBaseFee} onChange={(e) => setPrBaseFee(e.target.value)} />
           </div>
           <div className="field">
             <label htmlFor="pr-em">Mỗi khung thêm (phút)</label>
-            <input id="pr-em" className="input" type="number" min={1} required value={prExtraMin} onChange={(e) => setPrExtraMin(e.target.value)} />
+            <input id="pr-em" className="input mono" type="number" min={1} required value={prExtraMin} onChange={(e) => setPrExtraMin(e.target.value)} />
           </div>
           <div className="field">
-            <label htmlFor="pr-ef">Phí tính thêm (VND)</label>
-            <input id="pr-ef" className="input" type="number" min={0} required value={prExtraFee} onChange={(e) => setPrExtraFee(e.target.value)} />
+            <label htmlFor="pr-ef">Phí thêm (VND)</label>
+            <input id="pr-ef" className="input mono" type="number" min={0} required value={prExtraFee} onChange={(e) => setPrExtraFee(e.target.value)} />
           </div>
-          <button className="btn" type="submit" style={{ alignSelf: "end" }}>Lưu bảng giá</button>
+          <button className="btn btn--cta" type="submit" style={{ alignSelf: "end" }}>Lưu bảng giá</button>
         </form>
-
-        <div className="table-scroll" style={{ marginTop: "1rem" }}>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Tên gói giá</th>
-                <th>Phạm vi</th>
-                <th>Loại xe</th>
-                <th>Phí mở đầu</th>
-                <th>Phí tính thêm</th>
-              </tr>
-            </thead>
-            <tbody>
-              {pricing.map((p) => (
-                <tr key={p.id}>
-                  <td><strong>{p.name}</strong></td>
-                  <td>{getZoneName(p.zone_id)}</td>
-                  <td>{getVehicleTypeLabel(p.vehicle_type)}</td>
-                  <td className="mono">{formatVnd(p.base_fee_vnd)} / {p.base_minutes} phút</td>
-                  <td className="mono">+{formatVnd(p.extra_unit_fee_vnd)} / {p.extra_unit_minutes} phút</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Danh sách ô đỗ + bật/tắt bảo trì */}
-      <section className="card">
-        <div className="card__header">
-          <div>
-            <h2>Danh sách ô đỗ ({slots.length})</h2>
-            <p className="muted">Có thể chuyển nhanh ô trống sang trạng thái Bảo trì khi sửa chữa mặt bằng.</p>
-          </div>
-          <button type="button" className="btn btn--secondary btn--sm" onClick={() => void loadAll()}>
-            <RefreshCw size={14} />
-            <span>Làm mới</span>
-          </button>
-        </div>
-        {loading ? (
-          <TableSkeleton rows={4} />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Ô đỗ</th>
-                  <th>Khu vực</th>
-                  <th>Loại ô</th>
-                  <th>Trạng thái</th>
-                  <th>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {slots.map((s) => {
-                  const meta = getSlotStatusMeta(s.status);
-                  const canToggle = s.status === "available" || s.status === "maintenance" || s.status === "blocked";
-                  return (
-                    <tr key={s.id}>
-                      <td className="mono"><strong>{s.code}</strong></td>
-                      <td>{getZoneName(s.zone_id)}</td>
-                      <td>{getSlotTypeLabel(s.slot_type)}</td>
-                      <td><StatusBadge tone={meta.tone}>{meta.label}</StatusBadge></td>
-                      <td>
-                        {canToggle ? (
-                          <button
-                            type="button"
-                            className="btn btn--secondary btn--sm"
-                            onClick={() =>
-                              void handleToggleSlotStatus(
-                                s,
-                                s.status === "available" ? "maintenance" : "available",
-                              )
-                            }
-                          >
-                            <Wrench size={13} />
-                            <span>{s.status === "available" ? "Chuyển bảo trì" : "Mở lại ô trống"}</span>
-                          </button>
-                        ) : (
-                          <span className="muted">Đang sử dụng</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Danh sách đặt chỗ (Bookings) */}
-      <section className="card">
-        <div className="card__header">
-          <div>
-            <h2>Danh sách đặt chỗ trước ({bookings.length})</h2>
-            <p className="muted">Theo dõi toàn bộ lượt đặt chỗ trước của khách hàng và thời hạn giữ chỗ 15 phút.</p>
-          </div>
-        </div>
-        {bookings.length === 0 ? (
-          <EmptyState
-            icon={<CalendarCheck size={22} />}
-            title="Chưa có lịch đặt chỗ nào"
-            description="Toàn bộ các lượt đặt chỗ trước của khách hàng sẽ hiển thị và cập nhật trạng thái tại đây."
-          />
-        ) : (
-          <div className="table-scroll">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Mã đặt chỗ</th>
-                  <th>Biển số</th>
-                  <th>Ô đỗ</th>
-                  <th>Khung giờ giữ chỗ</th>
-                  <th>Hạn đến (15p)</th>
-                  <th>Trạng thái</th>
-                </tr>
-              </thead>
-              <tbody>
-                {bookings.map((b) => {
-                  const meta = getBookingStatusMeta(b.status);
-                  return (
-                    <tr key={b.id}>
-                      <td className="mono"><strong>{b.booking_code}</strong></td>
-                      <td className="mono">{b.plate_number ?? `Xe #${b.vehicle_id}`}</td>
-                      <td className="mono">{b.slot_code ?? `#${b.slot_id}`}</td>
-                      <td>
-                        {formatDateTime(b.reserved_start_at)} → {formatDateTime(b.reserved_end_at)}
-                      </td>
-                      <td>{formatDateTime(b.grace_expires_at)}</td>
-                      <td><StatusBadge tone={meta.tone}>{meta.label}</StatusBadge></td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      </DetailModal>
     </>
   );
 }

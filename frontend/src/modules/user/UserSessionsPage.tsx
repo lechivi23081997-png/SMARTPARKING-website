@@ -356,7 +356,7 @@ export function UserSessionsPage() {
                   style={{
                     background: "#ffffff",
                     padding: "0.65rem",
-                    borderRadius: "12px",
+                    borderRadius: "8px",
                     border: "1px solid var(--border)",
                     display: "inline-flex",
                   }}
@@ -374,7 +374,7 @@ export function UserSessionsPage() {
                     style={{
                       background: "#ffffff",
                       padding: "0.65rem",
-                      borderRadius: "12px",
+                      borderRadius: "8px",
                       border: "1px solid var(--border)",
                       display: "inline-flex",
                     }}
@@ -512,8 +512,8 @@ export function UserSessionsPage() {
                   <th>Loại vé</th>
                   <th>Thời gian vào</th>
                   <th>Thời gian ra</th>
-                  <th>Thời lượng</th>
-                  <th>Tổng phí</th>
+                  <th className="col-num">Thời lượng</th>
+                  <th className="col-num">Tổng phí</th>
                   <th>Thao tác</th>
                 </tr>
               </thead>
@@ -536,10 +536,10 @@ export function UserSessionsPage() {
                           {getTicketTypeLabel(s.ticket_type)}
                         </StatusBadge>
                       </td>
-                      <td>{formatDateTime(s.check_in_at)}</td>
-                      <td>{formatDateTime(s.check_out_at)}</td>
-                      <td className="mono">{formatDuration(s.duration_minutes)}</td>
-                      <td className="mono"><strong>{formatVnd(displayFee)}</strong></td>
+                      <td><span className="mono">{formatDateTime(s.check_in_at)}</span></td>
+                      <td><span className="mono">{formatDateTime(s.check_out_at)}</span></td>
+                      <td className="mono col-num">{formatDuration(s.duration_minutes)}</td>
+                      <td className="mono col-num"><strong>{formatVnd(displayFee)}</strong></td>
                       <td>
                         {(s.status === "active" || s.status === "paid_waiting_exit" || s.status === "exited_unpaid") && (
                           <button

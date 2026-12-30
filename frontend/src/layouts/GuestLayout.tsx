@@ -35,7 +35,7 @@ export function GuestLayout({ children }: { children: ReactNode }) {
   return (
     <div className="theme-root" data-theme="light">
       <div className="guest-shell">
-        <header className="guest-header guest-header--modern">
+        <header className="guest-header">
           <div className="container guest-header__row">
             <div className="brand-group">
               <button type="button" className="brand-btn" onClick={() => navigate("/")}>
@@ -80,7 +80,7 @@ export function GuestLayout({ children }: { children: ReactNode }) {
               {isAuthenticated && account ? (
                 <div className="filter-row">
                   <button type="button" className="btn btn--sm btn--cta" onClick={handleGoPortal}>
-                    <span>Vào khu vực {getRoleLabel(account.role)}</span>
+                    <span>Khu vực {getRoleLabel(account.role)}</span>
                     <ArrowRight size={15} />
                   </button>
                   <button type="button" className="btn btn--secondary btn--sm" onClick={() => void logout()}>
@@ -92,7 +92,7 @@ export function GuestLayout({ children }: { children: ReactNode }) {
                 <div className="filter-row">
                   <button
                     type="button"
-                    className={`btn btn--secondary btn--sm ${path === "/login" ? "is-active" : ""}`}
+                    className={`btn btn--ghost btn--sm ${path === "/login" ? "is-active" : ""}`}
                     onClick={() => {
                       navigate("/login");
                       setMenuOpen(false);
