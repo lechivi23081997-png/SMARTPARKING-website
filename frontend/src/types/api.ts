@@ -648,3 +648,25 @@ export interface MonitorSnapshotResponse {
   } | null;
   server_time: string;
 }
+
+export interface ChatHistoryItem {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatAction {
+  label: string;
+  route: string;
+}
+
+export interface GuestChatRequest {
+  message: string;
+  history: ChatHistoryItem[];
+}
+
+export interface GuestChatResponse {
+  reply: string;
+  mode: "gemini" | "offline";
+  actions: ChatAction[];
+  suggestions: string[];
+}

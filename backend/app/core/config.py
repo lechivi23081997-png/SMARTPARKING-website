@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     MQTT_HOST: str = "127.0.0.1"
     MQTT_PORT: int = 1883
 
+    # Optional Guest Chatbot (Gemini REST API with automatic smart offline fallback)
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+    CHATBOT_TIMEOUT_SECONDS: float = 8.0
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

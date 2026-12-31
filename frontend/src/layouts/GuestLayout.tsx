@@ -10,6 +10,7 @@ import {
   UserPlus,
   X,
 } from "lucide-react";
+import { GuestChatbot } from "../components/GuestChatbot";
 import { useAuth } from "../context/AuthContext";
 import { useRouter, type RoutePath } from "../context/RouterContext";
 import { getRoleLabel } from "../utils/labels";
@@ -25,9 +26,12 @@ export function GuestLayout({ children }: { children: ReactNode }) {
   const { account, role, isAuthenticated, logout } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  const isLanding = path === "/" || path === "/guest";
+  const showChatbot = isLanding || path.startsWith("/guest/");
+
   const handleGoPortal = () => {
     if (role === "admin") navigate("/admin");
-    else if (role === "operator") navigate("/operator");
+    else if (role === "operator") navigate("/monitor");
     else navigate("/user");
     setMenuOpen(false);
   };
@@ -40,7 +44,7 @@ export function GuestLayout({ children }: { children: ReactNode }) {
             <div className="brand-group">
               <button type="button" className="brand-btn" onClick={() => navigate("/")}>
                 <span className="brand-mark" aria-hidden="true">
-                  <CarFront size={20} />
+                  <CarFront size={19} />
                 </span>
                 <span>
                   <strong className="brand-name">Smart Parking</strong>
@@ -92,7 +96,7 @@ export function GuestLayout({ children }: { children: ReactNode }) {
                 <div className="filter-row">
                   <button
                     type="button"
-                    className={`btn btn--ghost btn--sm ${path === "/login" ? "is-active" : ""}`}
+                    className={`btn btn--secondary btn--sm ${path === "/login" ? "is-active" : ""}`}
                     onClick={() => {
                       navigate("/login");
                       setMenuOpen(false);
@@ -118,27 +122,83 @@ export function GuestLayout({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="container guest-main">{children}</main>
+        <main className={isLanding ? "guest-main guest-main--landing" : "container guest-main"}>
+          {children}
+        </main>
 
-        <footer className="guest-footer">
-          <div className="container guest-footer__inner">
-            <span>Smart Parking — Hệ thống quản lý bãi đỗ xe thông minh 24/7</span>
-            <div className="filter-row">
-              <button type="button" className="nav-link" style={{ padding: "0.25rem 0.5rem" }} onClick={() => navigate("/guest/availability")}>
-                Chỗ trống
-              </button>
-              <button type="button" className="nav-link" style={{ padding: "0.25rem 0.5rem" }} onClick={() => navigate("/guest/pricing")}>
-                Bảng giá
-              </button>
-              <button type="button" className="nav-link" style={{ padding: "0.25rem 0.5rem" }} onClick={() => navigate("/login")}>
-                Đăng nhập
-              </button>
-              <button type="button" className="nav-link" style={{ padding: "0.25rem 0.5rem" }} onClick={() => switchArea("operator")}>
-                Cổng trực vận hành
-              </button>
+        <footer className="onyx-footer">
+          <div className="container">
+            <div className="onyx-footer__grid">
+              <div className="onyx-footer__col">
+                <div style={{ display: "flex", alignItems: "center", gap: "0.7rem", marginBottom: "0.85rem" }}>
+                  <span
+                    style={{
+                      width: "32px",
+                      height: "32px",
+                      borderRadius: "8px",
+                      background: "#ffffff",
+                      color: "#000000",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                    aria-hidden="true"
+                  >
+                    <CarFront size={18} />
+                  </span>
+                  <strong style={{ fontSize: "1.02rem", color: "#ffffff" }}>Smart Parking</strong>
+                </div>
+                <p style={{ margin: 0, fontSize: "0.86rem", color: "#b5bdc9", lineHeight: 1.6, maxWidth: "30ch" }}>
+                  Hệ thống quản lý bãi đỗ xe tự động với nhận diện AI, đặt chỗ trực tuyến và thanh toán VietQR.
+                </p>
+              </div>
+
+              <div className="onyx-footer__col">
+                <h4>Thông tin bãi xe</h4>
+                <div className="onyx-footer__links" style={{ color: "#e4e7ec", fontSize: "0.87rem" }}>
+                  <span>Khu Ô tô (Tầng 1 · Dãy A)</span>
+                  <span>Khu Xe máy (Tầng G · Dãy B)</span>
+                  <span>Làn vào/ra tích hợp camera AI</span>
+                </div>
+              </div>
+
+              <div className="onyx-footer__col">
+                <h4>Giờ mở cửa &amp; Hỗ trợ</h4>
+                <div className="onyx-footer__links" style={{ color: "#e4e7ec", fontSize: "0.87rem" }}>
+                  <span>Hoạt động liên tục 24/7</span>
+                  <span>Trực cổng &amp; xử lý sự cố tại chỗ</span>
+                  <span className="mono" style={{ color: "#b5bdc9" }}>MB Bank · VietQR tự động</span>
+                </div>
+              </div>
+
+              <div className="onyx-footer__col">
+                <h4>Điều hướng nhanh</h4>
+                <div className="onyx-footer__links">
+                  <button type="button" className="onyx-footer__link" onClick={() => navigate("/guest/availability")}>
+                    Chỗ trống trực tiếp
+                  </button>
+                  <button type="button" className="onyx-footer__link" onClick={() => navigate("/guest/pricing")}>
+                    Bảng giá công khai
+                  </button>
+                  <button type="button" className="onyx-footer__link" onClick={() => navigate("/login")}>
+                    Đăng nhập
+                  </button>
+                  <button type="button" className="onyx-footer__link" onClick={() => switchArea("operator")}>
+                    Cổng trực vận hành
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="onyx-footer__bottom">
+              <span>© Smart Parking — Vận hành bãi đỗ xe thông minh 24/7</span>
+              <span>An toàn · Minh bạch · Không tiền mặt</span>
             </div>
           </div>
         </footer>
+
+        {showChatbot && <GuestChatbot />}
       </div>
     </div>
   );

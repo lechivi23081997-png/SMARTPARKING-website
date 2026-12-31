@@ -18,6 +18,8 @@ import type {
   GateExitEvaluateResponse,
   GateExitVerifyResponse,
   GatePlateCorrectResponse,
+  GuestChatRequest,
+  GuestChatResponse,
   IncidentResponse,
   MessageResponse,
   MonitorSnapshotResponse,
@@ -138,6 +140,17 @@ export function fetchPublicPricing(signal?: AbortSignal): Promise<PricingConfigR
 
 export function fetchPublicGateKiosk(signal?: AbortSignal): Promise<PublicGateKioskResponse> {
   return apiRequest<PublicGateKioskResponse>("/api/v1/public/gate-kiosk", { signal });
+}
+
+export function postPublicChat(
+  payload: GuestChatRequest,
+  signal?: AbortSignal,
+): Promise<GuestChatResponse> {
+  return apiRequest<GuestChatResponse>("/api/v1/public/chat", {
+    method: "POST",
+    body: payload,
+    signal,
+  });
 }
 
 // Auth
