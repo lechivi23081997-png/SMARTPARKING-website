@@ -603,7 +603,11 @@ export function UserOverviewPage() {
               <div className="modal-kv">
                 <span className="modal-kv__label">Phí cần thanh toán</span>
                 <strong className="modal-kv__value mono">
-                  {formatVnd(openSession.total_fee_vnd ?? openSession.final_fee_vnd ?? openSession.estimated_fee_vnd)}
+                  {formatVnd(
+                    activePayment && activePayment.session_id === openSession.id && activePayment.amount_vnd > 0
+                      ? activePayment.amount_vnd
+                      : (openSession.total_fee_vnd ?? openSession.final_fee_vnd ?? openSession.estimated_fee_vnd),
+                  )}
                 </strong>
               </div>
               <div className="modal-kv">

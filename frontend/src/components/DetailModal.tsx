@@ -1,5 +1,8 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+
+const modalStack: symbol[] = [];
+let savedBodyOverflow: string | null = null;
 
 export interface DetailModalProps {
   open: boolean;
@@ -22,22 +25,37 @@ export function DetailModal({
   size = "md",
   theme = "light",
 }: DetailModalProps) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    const token = Symbol("detail-modal");
+    if (modalStack.length === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = "hidden";
+    }
+    modalStack.push(token);
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        onClose();
+      if (e.key === "Escape" && modalStack[modalStack.length - 1] === token) {
+        e.stopPropagation();
+        onCloseRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
+      const idx = modalStack.lastIndexOf(token);
+      if (idx !== -1) {
+        modalStack.splice(idx, 1);
+      }
+      if (modalStack.length === 0 && savedBodyOverflow !== null) {
+        document.body.style.overflow = savedBodyOverflow;
+        savedBodyOverflow = null;
+      }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
