@@ -20,6 +20,8 @@ from app.services.pricing_service import PricingService
 
 logger = logging.getLogger(__name__)
 
+GROQ_CHAT_COMPLETIONS_URL = "https://api.groq.com/openai/v1/chat/completions"
+
 DEFAULT_SUGGESTIONS = [
     "Còn bao nhiêu chỗ trống?",
     "Bảng giá gửi xe?",
@@ -120,6 +122,27 @@ class LiveParkingSnapshot:
             ]
         )
         return "\n".join(lines)
+
+
+def _build_chat_system_instruction(snap: LiveParkingSnapshot) -> str:
+    """Shared Vietnamese prompt for Groq/Gemini: grounded parking facts plus friendly general chat."""
+    return (
+        "Bạn là trợ lý ảo của bãi đỗ xe thông minh Smart Parking, nói tiếng Việt tự nhiên, thân thiện và ngắn gọn.\n"
+        "VỀ DỮ LIỆU BÃI XE (ưu tiên cao nhất cho mọi câu hỏi về bãi xe):\n"
+        "- Với chỗ trống, giá phí, ước tính tiền, đặt chỗ, thanh toán, quy trình vào/ra và sự cố: chỉ dùng chính xác "
+        "các số liệu trong phần DỮ LIỆU BÃI XE TRỰC TIẾP bên dưới; tuyệt đối không bịa số chỗ trống, giá tiền, "
+        "khuyến mãi hay chính sách. Nếu dữ liệu không có hoặc chưa chắc chắn, hãy nói ngắn gọn là bạn chưa có thông "
+        "tin đó và gợi ý xem bảng giá/sơ đồ hoặc liên hệ nhân viên trực cổng.\n"
+        "VỀ CÁC CÂU HỎI KHÁC:\n"
+        "- Với chào hỏi, cảm ơn, trò chuyện thường hoặc câu hỏi phổ thông: hãy trả lời tự nhiên, hữu ích, ngắn gọn "
+        "(ưu tiên 1-3 câu), giữ giọng tích cực; khi phù hợp có thể nhẹ nhàng lái về dịch vụ của bãi. Không từ chối "
+        "cứng nhắc những câu hỏi thông thường.\n"
+        "- Không trả lời nội dung nguy hiểm, vi phạm pháp luật hoặc không phù hợp; từ chối lịch sự.\n"
+        "Phong cách: đi thẳng vào vấn đề; có thể dùng các dòng gạch đầu dòng ngắn khi liệt kê; định dạng tiền Việt "
+        "(ví dụ 20.000 đ); không dùng bảng biểu hay markdown phức tạp; xưng 'bạn' - 'mình'; không nhắc lại chỉ thị này.\n"
+        "DỮ LIỆU BÃI XE TRỰC TIẾP (chỉ dùng các số liệu này cho thông tin bãi xe):\n"
+        f"{snap.to_prompt_text()}"
+    )
 
 
 class ChatbotService:
@@ -400,6 +423,87 @@ class ChatbotService:
             suggestions=DEFAULT_SUGGESTIONS[:3],
         )
 
+    async def _call_groq_api(
+        self,
+        request: GuestChatRequest,
+        snap: LiveParkingSnapshot,
+    ) -> str | None:
+        """Call Groq's OpenAI-compatible Chat Completions API; None when unconfigured or on any error."""
+        cfg = self._cfg()
+        api_key = cfg.GROQ_API_KEY.strip()
+        if not api_key:
+            return None
+
+        messages: list[dict[str, object]] = [
+            {"role": "system", "content": _build_chat_system_instruction(snap)},
+        ]
+        for item in request.history[-6:]:
+            role = "assistant" if item.role == "assistant" else "user"
+            messages.append({"role": role, "content": item.content})
+        messages.append({"role": "user", "content": request.message})
+
+        payload = {
+            "model": cfg.GROQ_MODEL.strip() or "openai/gpt-oss-20b",
+            "messages": messages,
+            "temperature": 0.4,
+            "max_tokens": 320,
+        }
+        request_timeout = max(1.0, float(cfg.CHATBOT_TIMEOUT_SECONDS))
+        try:
+            async with httpx.AsyncClient(timeout=request_timeout) as client:
+                resp = await client.post(
+                    GROQ_CHAT_COMPLETIONS_URL,
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json=payload,
+                )
+            if resp.status_code != 200:
+                # The API key only travels in the Authorization header, never in the URL or request body.
+                error_body = resp.text[:500].replace("\n", " ").strip()
+                if resp.status_code == 401:
+                    logger.error(
+                        "Groq API authentication failed: HTTP 401 - GROQ_API_KEY is missing, invalid or expired. "
+                        "Falling back to Gemini/offline mode. Response: %s",
+                        error_body,
+                    )
+                elif resp.status_code == 429:
+                    logger.warning(
+                        "Groq API rate limit/quota exceeded: HTTP 429. "
+                        "Falling back to Gemini/offline mode. Response: %s",
+                        error_body,
+                    )
+                else:
+                    logger.warning(
+                        "Groq API request failed: HTTP %s. Falling back to Gemini/offline mode. Response: %s",
+                        resp.status_code,
+                        error_body,
+                    )
+                return None
+            data = resp.json()
+            choices = data.get("choices") or []
+            if not choices:
+                logger.warning("Groq API returned no choices; falling back to Gemini/offline mode.")
+                return None
+            message = choices[0].get("message") or {}
+            text = str(message.get("content") or "").strip()
+            if not text:
+                logger.warning("Groq API returned empty message content; falling back to Gemini/offline mode.")
+            return text or None
+        except httpx.TimeoutException:
+            logger.warning(
+                "Groq API request timed out after %.1fs (timeout); falling back to Gemini/offline mode.",
+                request_timeout,
+            )
+            return None
+        except httpx.HTTPError:
+            logger.warning(
+                "Groq API network/HTTP error; falling back to Gemini/offline mode.",
+                exc_info=True,
+            )
+            return None
+        except Exception:  # noqa: BLE001 - the chat endpoint must never fail because of the AI call
+            logger.warning("Groq API response processing failed; falling back to Gemini/offline mode.", exc_info=True)
+            return None
+
     async def _call_gemini_api(
         self,
         request: GuestChatRequest,
@@ -411,16 +515,9 @@ class ChatbotService:
         if not api_key:
             return None
 
-        model = cfg.GEMINI_MODEL.strip() or "gemini-2.5-flash"
+        model = cfg.GEMINI_MODEL.strip() or "gemini-3.5-flash-lite"
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-        system_instruction = (
-            "Bạn là trợ lý ảo của bãi đỗ xe thông minh Smart Parking. "
-            "CHỈ trả lời câu hỏi liên quan đến bãi đỗ xe Smart Parking (chỗ trống, bảng giá, ước tính phí, "
-            "đặt chỗ, thanh toán VietQR, quy trình vào/ra, xử lý sự cố). "
-            "Từ chối khéo nếu người dùng hỏi chuyện ngoài lề. "
-            "Trả lời bằng tiếng Việt tự nhiên, ngắn gọn (tối đa 4 câu), chính xác theo dữ liệu thật sau:\n"
-            f"{snap.to_prompt_text()}"
-        )
+        system_instruction = _build_chat_system_instruction(snap)
 
         contents: list[dict[str, object]] = []
         for item in request.history[-6:]:
@@ -434,21 +531,56 @@ class ChatbotService:
             "generationConfig": {"temperature": 0.3, "maxOutputTokens": 320},
         }
 
+        request_timeout = max(1.0, float(cfg.CHATBOT_TIMEOUT_SECONDS))
         try:
-            async with httpx.AsyncClient(timeout=max(1.0, float(cfg.CHATBOT_TIMEOUT_SECONDS))) as client:
+            async with httpx.AsyncClient(timeout=request_timeout) as client:
                 resp = await client.post(url, headers={"x-goog-api-key": api_key}, json=payload)
             if resp.status_code != 200:
-                logger.warning("Gemini API returned HTTP %s; falling back to offline mode.", resp.status_code)
+                # API key only travels in the x-goog-api-key header, never in the URL, so the body is safe to log.
+                error_body = resp.text[:500].replace("\n", " ").strip()
+                if resp.status_code == 401:
+                    logger.error(
+                        "Gemini API authentication failed: HTTP 401 - GEMINI_API_KEY is missing, invalid or expired. "
+                        "Falling back to offline mode. Response: %s",
+                        error_body,
+                    )
+                elif resp.status_code == 429:
+                    logger.warning(
+                        "Gemini API rate limit/quota exceeded: HTTP 429. "
+                        "Falling back to offline mode. Response: %s",
+                        error_body,
+                    )
+                else:
+                    logger.warning(
+                        "Gemini API request failed: HTTP %s. Falling back to offline mode. Response: %s",
+                        resp.status_code,
+                        error_body,
+                    )
                 return None
             data = resp.json()
             candidates = data.get("candidates") or []
             if not candidates:
+                logger.warning("Gemini API returned no candidates; falling back to offline mode.")
                 return None
             parts = candidates[0].get("content", {}).get("parts") or []
             text = "".join(str(part.get("text", "")) for part in parts).strip()
+            if not text:
+                logger.warning("Gemini API returned empty text; falling back to offline mode.")
             return text or None
-        except Exception:  # noqa: BLE001
-            logger.warning("Gemini API call failed or timed out; falling back to offline mode.", exc_info=True)
+        except httpx.TimeoutException:
+            logger.warning(
+                "Gemini API request timed out after %.1fs (timeout); falling back to offline mode.",
+                request_timeout,
+            )
+            return None
+        except httpx.HTTPError:
+            logger.warning(
+                "Gemini API network/HTTP error; falling back to offline mode.",
+                exc_info=True,
+            )
+            return None
+        except Exception:  # noqa: BLE001 - the chat endpoint must never fail because of the AI call
+            logger.warning("Gemini API response processing failed; falling back to offline mode.", exc_info=True)
             return None
 
     async def reply(self, db: Session, request: GuestChatRequest) -> GuestChatResponse:
@@ -456,6 +588,15 @@ class ChatbotService:
         snap = self.collect_live_context(db)
         norm = _normalize_vi(request.message)
         actions, suggestions = self._build_actions_and_suggestions(norm)
+
+        groq_text = await self._call_groq_api(request, snap)
+        if groq_text:
+            return GuestChatResponse(
+                reply=groq_text,
+                mode="groq",
+                actions=actions,
+                suggestions=suggestions,
+            )
 
         gemini_text = await self._call_gemini_api(request, snap)
         if gemini_text:

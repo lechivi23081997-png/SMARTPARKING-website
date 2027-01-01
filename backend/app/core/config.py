@@ -78,9 +78,13 @@ class Settings(BaseSettings):
     MQTT_HOST: str = "127.0.0.1"
     MQTT_PORT: int = 1883
 
+    # Optional Guest Chatbot — Groq is tried first (OpenAI-compatible free tier), then Gemini, then offline
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
+
     # Optional Guest Chatbot (Gemini REST API with automatic smart offline fallback)
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     CHATBOT_TIMEOUT_SECONDS: float = 8.0
 
     model_config = SettingsConfigDict(

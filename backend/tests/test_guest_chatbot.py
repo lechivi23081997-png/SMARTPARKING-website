@@ -1,4 +1,4 @@
-"""Tests for Hybrid Guest Chatbot (Gemini API + live DB snapshot + smart offline fallback + rate limit)."""
+"""Tests for Hybrid Guest Chatbot (Groq/Gemini API + live DB snapshot + smart offline fallback + rate limit)."""
 
 from collections.abc import Generator
 import os
@@ -35,11 +35,22 @@ class GuestChatbotTestCase(unittest.TestCase):
         self.db_path = Path(self.tmpdir.name) / "test_chatbot.db"
         self._saved_env = {
             key: os.environ.get(key)
-            for key in ("SQLITE_DB_PATH", "JWT_SECRET_KEY", "ENVIRONMENT", "GEMINI_API_KEY", "GEMINI_MODEL")
+            for key in (
+                "SQLITE_DB_PATH",
+                "JWT_SECRET_KEY",
+                "ENVIRONMENT",
+                "GROQ_API_KEY",
+                "GROQ_MODEL",
+                "GEMINI_API_KEY",
+                "GEMINI_MODEL",
+            )
         }
         os.environ["SQLITE_DB_PATH"] = str(self.db_path)
         os.environ["JWT_SECRET_KEY"] = "test-chatbot-ephemeral-signing-key-32bytes!"
         os.environ["ENVIRONMENT"] = "development"
+        # Keep both external providers disabled unless a specific test enables one with a mocked HTTP layer.
+        os.environ["GROQ_API_KEY"] = ""
+        os.environ["GROQ_MODEL"] = "openai/gpt-oss-20b"
         os.environ["GEMINI_API_KEY"] = ""
         os.environ["GEMINI_MODEL"] = "gemini-2.5-flash"
         get_settings.cache_clear()
@@ -168,3 +179,134 @@ class GuestChatbotTestCase(unittest.TestCase):
             self.assertEqual(res.status_code, 200)
         blocked = self.client.post("/api/v1/public/chat", json={"message": "Chào"})
         self.assertEqual(blocked.status_code, 429)
+
+    def test_05_groq_mode_returns_ai_reply_when_key_configured(self) -> None:
+        os.environ["GROQ_API_KEY"] = "fake-groq-key-for-mock-test"
+        get_settings.cache_clear()
+
+        groq_response = httpx.Response(
+            status_code=200,
+            json={
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": "Khu Ô tô đang còn 8/8 chỗ trống, bạn có thể đặt ô A01 ngay nhé!",
+                        }
+                    }
+                ]
+            },
+        )
+        with patch(
+            "app.services.chatbot_service.httpx.AsyncClient.post",
+            new=AsyncMock(return_value=groq_response),
+        ) as mock_post:
+            resp = self.client.post(
+                "/api/v1/public/chat",
+                json={
+                    "message": "Tôi muốn tìm chỗ đỗ ô tô ngay",
+                    "history": [
+                        {"role": "user", "content": "Xin chào"},
+                        {"role": "assistant", "content": "Chào bạn!"},
+                    ],
+                },
+            )
+
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["mode"], "groq")
+        self.assertIn("8/8", data["reply"])
+        self.assertTrue(len(data["actions"]) >= 1)
+
+        mock_post.assert_awaited_once()
+        call = mock_post.await_args
+        self.assertEqual(call.args[0], "https://api.groq.com/openai/v1/chat/completions")
+        self.assertEqual(call.kwargs["headers"], {"Authorization": "Bearer fake-groq-key-for-mock-test"})
+        body = call.kwargs["json"]
+        self.assertEqual(body["model"], "openai/gpt-oss-20b")
+        self.assertEqual(body["temperature"], 0.4)
+        self.assertEqual(body["max_tokens"], 320)
+        messages = body["messages"]
+        self.assertEqual(messages[0]["role"], "system")
+        # The shared system prompt must embed the live SQLite parking snapshot.
+        self.assertIn("16/16", messages[0]["content"])
+        # system + the two supplied history turns + the current user message.
+        self.assertEqual([m["role"] for m in messages], ["system", "user", "assistant", "user"])
+        self.assertEqual(messages[-1]["content"], "Tôi muốn tìm chỗ đỗ ô tô ngay")
+
+    def test_06_groq_http_401_falls_back_to_offline(self) -> None:
+        os.environ["GROQ_API_KEY"] = "fake-groq-key-invalid"
+        get_settings.cache_clear()
+
+        unauthorized = httpx.Response(status_code=401, json={"error": {"message": "Invalid API Key"}})
+        with patch(
+            "app.services.chatbot_service.httpx.AsyncClient.post",
+            new=AsyncMock(return_value=unauthorized),
+        ) as mock_post:
+            resp = self.client.post(
+                "/api/v1/public/chat",
+                json={"message": "Còn chỗ trống không?"},
+            )
+
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        # Gemini key stays empty in setUp, so a Groq auth failure must land on the offline rules.
+        self.assertEqual(data["mode"], "offline")
+        self.assertIn("16/16", data["reply"])
+        mock_post.assert_awaited_once()
+
+    def test_07_groq_rate_limited_then_gemini_succeeds(self) -> None:
+        os.environ["GROQ_API_KEY"] = "fake-groq-key"
+        os.environ["GEMINI_API_KEY"] = "fake-gemini-key"
+        get_settings.cache_clear()
+
+        def _route_post(*args: object, **_kwargs: object) -> httpx.Response:
+            url = str(args[0]) if args else ""
+            if "groq.com" in url:
+                return httpx.Response(status_code=429, json={"error": {"message": "Rate limited"}})
+            return httpx.Response(
+                status_code=200,
+                json={
+                    "candidates": [
+                        {"content": {"parts": [{"text": "Gemini fallback reply."}]}}
+                    ]
+                },
+            )
+
+        with patch(
+            "app.services.chatbot_service.httpx.AsyncClient.post",
+            new=AsyncMock(side_effect=_route_post),
+        ) as mock_post:
+            resp = self.client.post(
+                "/api/v1/public/chat",
+                json={"message": "Hỏi chung chung một chút"},
+            )
+
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        self.assertEqual(data["mode"], "gemini")
+        self.assertIn("Gemini fallback", data["reply"])
+        # Groq is attempted first; after its 429 the chain continues to Gemini.
+        self.assertEqual(mock_post.await_count, 2)
+        called_urls = [str(call.args[0]) for call in mock_post.await_args_list]
+        self.assertIn("https://api.groq.com/openai/v1/chat/completions", called_urls[0])
+        self.assertIn("generativelanguage.googleapis.com", called_urls[1])
+
+    def test_08_groq_timeout_falls_back_to_offline(self) -> None:
+        os.environ["GROQ_API_KEY"] = "fake-groq-key-timeout"
+        get_settings.cache_clear()
+
+        with patch(
+            "app.services.chatbot_service.httpx.AsyncClient.post",
+            new=AsyncMock(side_effect=httpx.ReadTimeout("Groq simulated timeout")),
+        ):
+            resp = self.client.post(
+                "/api/v1/public/chat",
+                json={"message": "Giá gửi xe máy?"},
+            )
+
+        self.assertEqual(resp.status_code, 200, resp.text)
+        data = resp.json()
+        # No Gemini key in this test, so a Groq timeout must degrade all the way to the offline pricing reply.
+        self.assertEqual(data["mode"], "offline")
+        self.assertIn("5.000", data["reply"])

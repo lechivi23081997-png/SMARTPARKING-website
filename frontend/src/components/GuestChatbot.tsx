@@ -8,7 +8,7 @@ interface UiMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  mode?: "gemini" | "offline";
+  mode?: "groq" | "gemini" | "offline";
   actions?: ChatAction[];
   suggestions?: string[];
 }
@@ -36,6 +36,12 @@ const VALID_GUEST_ROUTES = new Set<string>([
   "/login",
   "/register",
 ]);
+
+const MODE_BADGE_LABELS: Record<NonNullable<UiMessage["mode"]>, string> = {
+  groq: "AI Groq",
+  gemini: "AI Gemini",
+  offline: "Trợ lý nhanh",
+};
 
 export function GuestChatbot() {
   const { navigate } = useRouter();
@@ -177,6 +183,14 @@ export function GuestChatbot() {
                 key={msg.id}
                 className={`chatbot-msg-wrap chatbot-msg-wrap--${msg.role}`}
               >
+                {msg.role === "assistant" && msg.mode && (
+                  <span
+                    className={`chatbot-mode-badge chatbot-mode-badge--${msg.mode}`}
+                    data-mode={msg.mode}
+                  >
+                    {MODE_BADGE_LABELS[msg.mode]}
+                  </span>
+                )}
                 <div className={`chatbot-msg chatbot-msg--${msg.role}`}>
                   {msg.content}
                 </div>

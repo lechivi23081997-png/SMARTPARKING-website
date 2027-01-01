@@ -666,7 +666,7 @@ export interface GuestChatRequest {
 
 export interface GuestChatResponse {
   reply: string;
-  mode: "gemini" | "offline";
+  mode: "groq" | "gemini" | "offline";
   actions: ChatAction[];
   suggestions: string[];
 }

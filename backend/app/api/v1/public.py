@@ -95,7 +95,7 @@ async def post_public_chat(
     body: GuestChatRequest,
     db: Session = Depends(get_db),
 ) -> GuestChatResponse:
-    """Hybrid Guest parking assistant (Gemini REST API + live DB context + smart offline fallback)."""
+    """Hybrid Guest parking assistant (Groq/Gemini REST + live DB context + smart offline fallback)."""
     client_ip = _extract_client_ip(request)
     retry_after = _chat_rate_limiter.allow(client_ip)
     if retry_after is not None:

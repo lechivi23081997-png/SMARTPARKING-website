@@ -46,6 +46,6 @@ class GuestChatResponse(BaseModel):
     """Response payload returned by POST /api/v1/public/chat."""
 
     reply: str
-    mode: Literal["gemini", "offline"]
+    mode: Literal["groq", "gemini", "offline"]
     actions: list[ChatAction] = Field(default_factory=list)
     suggestions: list[str] = Field(default_factory=list)

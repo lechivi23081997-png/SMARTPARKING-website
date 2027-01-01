@@ -5095,6 +5095,42 @@ button.mini-slot:hover {
   border-bottom-left-radius: 4px;
 }
 
+.chatbot-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  align-self: flex-start;
+  padding: 0.12rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 0.66rem;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.chatbot-mode-badge::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.chatbot-mode-badge--gemini,
+.chatbot-mode-badge--groq {
+  color: #266df0;
+  background: #e4edff;
+  border-color: #bad0fa;
+}
+
+.chatbot-mode-badge--offline {
+  color: #505967;
+  background: #f4f5f6;
+  border-color: #e4e7ec;
+}
+
 .chatbot-actions,
 .chatbot-suggestions {
   display: flex;
